@@ -221,4 +221,82 @@ check("completed folder: history keeps track", any("Completed" in (v.get("descri
 r = get("/contractor/hicons?source=pwa", "Hana")
 check("app icon opens the Projects screen", r.status_code in (301, 302) and "/contractor/projects" in r.headers.get("Location", ""))
 
+# ── Connect Gmail: invoices go out from the company's own Gmail ──
+from urllib.parse import urlparse, parse_qs
+check("gmail: hidden while the server has no Google keys", get("/api/contractor/hicons/gmail", "Hana").json.get("available") is False)
+A.GOOGLE_OAUTH_CLIENT_ID, A.GOOGLE_OAUTH_CLIENT_SECRET = "cid.apps.googleusercontent.com", "test-secret"
+st = get("/api/contractor/hicons/gmail", "Hana").json
+check("gmail: the Manager can connect", st["available"] and st["can_connect"] and not st["connected"])
+check("gmail: a User can't see or start it", get("/api/contractor/hicons/gmail", "Mia").status_code == 403
+      and get("/contractor/hicons/gmail/connect", "Mia").status_code == 403)
+check("gmail: another company's leader can't start it for Hicons", get("/contractor/hicons/gmail/connect", "Bob").status_code == 403)
+r = get("/contractor/hicons/gmail/connect", "Hana")
+loc = urlparse(r.headers.get("Location", ""))
+q = {k: v[0] for k, v in parse_qs(loc.query).items()}
+check("gmail: connect sends the Manager to Google asking only to send",
+      r.status_code == 302 and loc.netloc == "accounts.google.com" and "gmail.send" in q.get("scope", "")
+      and "gmail.readonly" not in q.get("scope", "") and q.get("access_type") == "offline"
+      and q.get("redirect_uri", "").endswith("/contractor/gmail/callback"))
+r = get("/contractor/gmail/callback?code=abc&state=forged", "Hana")
+check("gmail: a forged answer is refused", r.status_code == 302 and "gmail=connected" not in r.headers.get("Location", "")
+      and not DB.get("contractor_mail_accounts") and not GOOGLE["calls"])
+r = get("/contractor/gmail/callback?code=abc&state=" + q["state"], "Bob")
+check("gmail: the answer only works for the Manager who started it", "gmail=connected" not in r.headers.get("Location", "")
+      and not DB.get("contractor_mail_accounts"))
+r = get("/contractor/hicons/gmail/connect", "Hana")
+q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["Location"]).query).items()}
+r = get("/contractor/gmail/callback?code=abc&state=" + q["state"], "Hana")
+row = (DB.get("contractor_mail_accounts") or [{}])[0]
+check("gmail: connected and saved for Hicons only", "gmail=connected" in r.headers.get("Location", "")
+      and row.get("company") == "hicons" and row.get("email") == "office@hicons.example")
+check("gmail: the Google key is stored encrypted, never in clear text", "1//refresh-test" not in str(row)
+      and A._ct_gmail_fernet().decrypt(row["refresh_token_enc"].encode()) == b"1//refresh-test")
+check("gmail: the same answer can't be used twice", "gmail=connected" not in
+      get("/contractor/gmail/callback?code=abc&state=" + q["state"], "Hana").headers.get("Location", ""))
+st = get("/api/contractor/hicons/gmail", "Hana").json
+check("gmail: status shows the address, never the key", st["connected"] and st["email"] == "office@hicons.example"
+      and "refresh_token_enc" not in st)
+check("gmail: connecting is in the audit log", any(a.get("action") == "gmail.connected" for a in DB.get("audit_log", [])))
+
+MAIL.clear(); GOOGLE["sent"] = []
+r = send("POST", "/api/contractor/invoices/" + inv2["id"] + "/send", "Hana", {"to": ["c@example.com"], "resend": True})
+raw = (GOOGLE["sent"] or [""])[0]
+check("gmail: the invoice goes out from the company's Gmail with the PDF, not from BSynch",
+      r.json["ok"] and len(GOOGLE["sent"]) == 1 and "office@hicons.example" in raw.split("\n\n", 1)[0]
+      and "application/pdf" in raw and not [m for m in MAIL if m["to"] == ["c@example.com"]])
+log = [x for x in DB.get("contractor_mail_log", []) if x.get("kind") == "invoice"][-1]
+check("gmail: the mail room says it went by Gmail", log.get("via") == "gmail" and log.get("status") == "sent")
+GOOGLE["sent"] = []
+A._ct_mail("bsynch", "invoice", ["d@example.com"], [], "Invoice X", "<p>x</p>")
+check("gmail: another company's mail never uses Hicons' Gmail", not GOOGLE["sent"] and MAIL and MAIL[-1]["to"] == ["d@example.com"])
+A._ct_mail("hicons", "alert:job_finished", ["a@example.com"], [], "Alert", "<p>x</p>")
+check("gmail: internal alerts keep coming from BSynch", not GOOGLE["sent"])
+
+GOOGLE["send_fail"] = True; MAIL.clear()
+r = send("POST", "/api/contractor/invoices/" + inv2["id"] + "/send", "Hana", {"to": ["c@example.com"], "resend": True})
+log = [x for x in DB.get("contractor_mail_log", []) if x.get("kind") == "invoice"][-1]
+st = get("/api/contractor/hicons/gmail", "Hana").json
+check("gmail: if Google refuses, the invoice still goes out from BSynch and the Manager sees why",
+      r.json["ok"] and [m for m in MAIL if m["to"] == ["c@example.com"]] and log.get("via", "").startswith("gmail>")
+      and "Gmail failed" in (log.get("error") or "") and st.get("last_error"))
+GOOGLE["send_fail"] = False
+
+check("gmail: a User can't disconnect it", send("POST", "/api/contractor/hicons/gmail/disconnect", "Mia").status_code == 403)
+check("gmail: another company can't disconnect it", send("POST", "/api/contractor/hicons/gmail/disconnect", "Bob").status_code == 403)
+GOOGLE["calls"].clear()
+r = send("POST", "/api/contractor/hicons/gmail/disconnect", "Hana")
+check("gmail: the Manager disconnects it and Google is told", r.json["ok"] and not DB.get("contractor_mail_accounts")
+      and any(c[1].endswith("/revoke") for c in GOOGLE["calls"]))
+MAIL.clear(); GOOGLE["sent"] = []
+send("POST", "/api/contractor/invoices/" + inv2["id"] + "/send", "Hana", {"to": ["c@example.com"], "resend": True})
+check("gmail: after disconnecting, invoices go out from BSynch again", not GOOGLE["sent"] and [m for m in MAIL if m["to"] == ["c@example.com"]])
+
+r = get("/contractor/hicons/gmail/connect", "Hana")
+q = {k: v[0] for k, v in parse_qs(urlparse(r.headers["Location"]).query).items()}
+GOOGLE["scope"] = False
+r = get("/contractor/gmail/callback?code=abc&state=" + q["state"], "Hana")
+check("gmail: unticking 'send email' at Google saves nothing", "gmail=noscope" in r.headers.get("Location", "") and not DB.get("contractor_mail_accounts"))
+GOOGLE["scope"] = True
+A.GOOGLE_OAUTH_CLIENT_ID = A.GOOGLE_OAUTH_CLIENT_SECRET = ""
+
 done("contractor")

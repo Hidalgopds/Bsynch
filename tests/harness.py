@@ -235,7 +235,33 @@ def _storage_key(url):
     return p
 
 
+GOOGLE = {"calls": [], "send_fail": False, "token_fail": False, "scope": True}  # a fake Google (OAuth + Gmail API)
+
+
+def fake_google(method, url, data=None, json=None, headers=None):
+    import base64
+    GOOGLE["calls"].append((method, url.split("?")[0], dict(data or {}), json))
+    if url.endswith("/token"):
+        if GOOGLE["token_fail"]:
+            return Resp({"error": "invalid_grant"}, 400)
+        scope = "openid email" + (" https://www.googleapis.com/auth/gmail.send" if GOOGLE["scope"] else "")
+        out = {"access_token": "ya29.test", "expires_in": 3599, "scope": scope}
+        if (data or {}).get("grant_type") == "authorization_code":
+            out["refresh_token"] = "1//refresh-test"
+        return Resp(out)
+    if "userinfo" in url:
+        return Resp({"email": "office@hicons.example", "email_verified": True})
+    if url.endswith("/messages/send"):
+        if GOOGLE["send_fail"]:
+            return Resp({"error": {"message": "Insufficient Permission"}}, 403)
+        GOOGLE.setdefault("sent", []).append(base64.urlsafe_b64decode(json["raw"]).decode(errors="replace"))
+        return Resp({"id": "m1"})
+    return Resp({})
+
+
 def fake_get(url, params=None, headers=None, timeout=None, **kw):
+    if "googleapis.com" in url:
+        return fake_google("GET", url, headers=headers)
     if "/storage/v1/object/" in url:
         hit = None if STORAGE_DOWN["on"] else STORAGE.get(_storage_key(url))
         if not hit:
@@ -266,6 +292,8 @@ def _dup(table, row, rows):
 
 
 def fake_post(url, json=None, data=None, headers=None, timeout=None, params=None, **kw):
+    if "googleapis.com" in url:
+        return fake_google("POST", url, data=data, json=json, headers=headers)
     if "/storage/v1/object/" in url:
         key = _storage_key(url)
         if STORAGE_DOWN["on"]:

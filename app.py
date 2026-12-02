@@ -7837,6 +7837,9 @@ def contractor_email_test():
     name = prof.get("display_name") or CONTRACTOR_COMPANIES[company]
     via = _ct_mail_via()
     sender = {"resend": CONTRACTOR_MAIL_ADDRESS, "smtp": CONTRACTOR_SMTP_USER}.get(via, SMTP_EMAIL)
+    gm = _ct_gmail_account(company)
+    if gm:
+        via, sender = "gmail", gm["email"]
     ok, e = _ct_mail(company, "test", [to], [], "BSynch test email",
                            f"<p>Email from BSynch is working.</p><p>Sent from <b>{_html_escape(sender)}</b> to <b>{_html_escape(to)}</b>. "
                            "Invoices and reminders will be delivered the same way.</p>", from_name=name, sent_by=me["name"])
@@ -7871,19 +7874,283 @@ def _ct_mail(company, kind, to, cc, subject, html_body, reply_to=None, from_name
         to, cc = [a for a in (to or []) if not demo_skip(a)], [a for a in (cc or []) if not demo_skip(a)]
         if not to:
             to, cc = [], []
+    via = _ct_mail_via()
+
+    def platform_send():
+        return (_ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name, attachments=attachments)
+                if attachments else _ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name))
+
     if company and not to and CONTRACTOR_COMPANIES.info(company).get("is_demo"):
         ok, err = False, "demo company: sample address, not sent"
     else:
-        ok, err = (_ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name, attachments=attachments)
-                   if attachments else _ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name))
+        acct = _ct_gmail_account(company) if kind in CT_GMAIL_KINDS else None
+        if acct:
+            # The company connected its own Gmail: the client gets it from the company's address
+            ok, err = _ct_send_gmail(company, acct, to, cc, subject, html_body, reply_to, from_name, attachments)
+            via = "gmail"
+            if not ok:
+                # Never leave an invoice unsent because Google refused: send it the usual way and say so
+                logger.warning("[Gmail] %s: %s", company, err)
+                gerr = err
+                ok, err = platform_send()
+                via = "gmail>" + _ct_mail_via()
+                err = f"Gmail failed ({gerr}); sent from BSynch instead" if ok else f"Gmail failed ({gerr}); {err}"
+        else:
+            ok, err = platform_send()
     try:
         requests.post(f"{sb_url()}/rest/v1/contractor_mail_log", headers=sb_headers(), timeout=5, json={
             "company": company, "kind": kind[:40], "ref": str(ref or "")[:80], "to_addrs": ", ".join(to or [])[:1000],
             "cc_addrs": ", ".join(cc or [])[:1000], "subject": subject[:300], "status": "sent" if ok else "failed",
-            "error": (err or "")[:500], "via": _ct_mail_via(), "sent_by": str(sent_by or "")[:80]})
+            "error": (err or "")[:500], "via": via, "sent_by": str(sent_by or "")[:80]})
     except Exception as e:
         logger.warning("[Mail log] %s", e)
     return ok, err
+
+
+# ── Contractor: send from the company's own Gmail ("Connect Gmail") ──
+# The Manager signs in with Google once and allows "send email on my behalf" (gmail.send only:
+# BSynch can't read their mailbox). Invoices, reminders and estimates then go out from that
+# account and show up in its Sent folder. The refresh token is stored encrypted
+# (contractor_mail_accounts, RLS on, no policies). Without a connection, mail goes out as before.
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+CT_GMAIL_SCOPES = "openid email https://www.googleapis.com/auth/gmail.send"
+CT_GMAIL_KINDS = {"invoice", "reminder", "estimate", "archive", "test"}  # what a client (or the company) receives
+_ct_gmail_tokens = {}  # company -> (access token, expires at); short-lived, memory only
+
+
+def _ct_gmail_on():
+    return bool(GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET)
+
+
+def _ct_gmail_fernet():
+    """Key for the stored Google tokens: GMAIL_TOKEN_KEY (a Fernet key) or one derived from the app secret."""
+    import base64, hashlib
+    from cryptography.fernet import Fernet
+    key = os.environ.get("GMAIL_TOKEN_KEY", "").strip()
+    if not key:
+        key = base64.urlsafe_b64encode(hashlib.sha256(str(app.secret_key).encode() + b"|bsynch-gmail-tokens").digest())
+    return Fernet(key)
+
+
+def _ct_gmail_account(company):
+    """The company's connected Gmail ({email, refresh_token_enc, ...}) or None."""
+    if not company or not _ct_gmail_on():
+        return None
+    try:
+        r = requests.get(f"{sb_url()}/rest/v1/contractor_mail_accounts?company=eq.{requests.utils.quote(company)}"
+                         f"&provider=eq.gmail&select=*&limit=1", headers=sb_headers(), timeout=5)
+        rows = r.json() if r.ok else []
+    except Exception as e:  # table missing or database hiccup: send the usual way
+        logger.warning("[Gmail] lookup %s: %s", company, e)
+        return None
+    return rows[0] if rows and isinstance(rows, list) and rows[0].get("refresh_token_enc") else None
+
+
+def _ct_gmail_redirect_uri():
+    base = request.host_url
+    if not base.startswith(("http://localhost", "http://127.0.0.1")):
+        base = "https://" + base.split("://", 1)[-1]
+    return base + "contractor/gmail/callback"
+
+
+def _ct_gmail_mark(company, **fields):
+    try:
+        requests.patch(f"{sb_url()}/rest/v1/contractor_mail_accounts?company=eq.{requests.utils.quote(company)}&provider=eq.gmail",
+                       json=fields, headers=sb_headers(), timeout=5)
+    except Exception as e:
+        logger.warning("[Gmail] mark %s: %s", company, e)
+
+
+def _ct_gmail_access_token(company, acct):
+    """(access token, error). Uses the cached one while it is valid, else asks Google with the refresh token."""
+    import time
+    hit = _ct_gmail_tokens.get(company)
+    if hit and hit[1] > time.time() + 60 and hit[2] == acct.get("email"):
+        return hit[0], None
+    try:
+        refresh = _ct_gmail_fernet().decrypt(acct["refresh_token_enc"].encode()).decode()
+    except Exception:
+        return None, "the saved Gmail connection can't be read. Connect Gmail again."
+    try:
+        r = requests.post("https://oauth2.googleapis.com/token", timeout=15, data={
+            "client_id": GOOGLE_OAUTH_CLIENT_ID, "client_secret": GOOGLE_OAUTH_CLIENT_SECRET,
+            "refresh_token": refresh, "grant_type": "refresh_token"})
+        d = r.json() if r.content else {}
+    except (requests.RequestException, ValueError) as e:
+        return None, f"could not reach Google ({e.__class__.__name__})"
+    if not r.ok or not d.get("access_token"):
+        if d.get("error") == "invalid_grant":
+            return None, "Google says the connection was removed or expired. Connect Gmail again."
+        return None, f"Google refused the token ({d.get('error') or r.status_code})"
+    _ct_gmail_tokens[company] = (d["access_token"], time.time() + int(d.get("expires_in") or 3000), acct.get("email"))
+    return d["access_token"], None
+
+
+def _ct_send_gmail(company, acct, to, cc, subject, html_body, reply_to=None, from_name=None, attachments=None):
+    """Send through the Gmail API as the connected account. Returns (ok, error)."""
+    import base64, datetime as dt
+    from email.utils import formataddr
+    from email.mime.application import MIMEApplication
+    to = [t for t in (to or []) if t]
+    cc = [c for c in (cc or []) if c and c not in to]
+    if not to:
+        return False, "No recipient"
+    token, err = _ct_gmail_access_token(company, acct)
+    if not token:
+        _ct_gmail_mark(company, last_error=err[:300], last_error_at=dt.datetime.utcnow().isoformat() + "Z")
+        return False, err
+    sender = acct["email"]
+    name = re.sub(r"[\r\n<>\"]", "", str(from_name or CONTRACTOR_COMPANIES.get(company) or ""))[:80]
+    msg = MIMEMultipart("mixed" if attachments else "alternative")
+    msg["Subject"] = subject
+    msg["From"] = formataddr((name, sender)) if name else sender
+    msg["To"] = ", ".join(to)
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    if reply_to and reply_to.lower() != sender.lower():
+        msg["Reply-To"] = reply_to
+    msg.attach(MIMEText(html_body, "html"))
+    for fn, data, mime in (attachments or []):
+        part = MIMEApplication(data, _subtype=(mime or "application/octet-stream").split("/")[-1])
+        part.add_header("Content-Disposition", "attachment", filename=fn)
+        msg.attach(part)
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+    try:
+        r = requests.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", json={"raw": raw}, timeout=30,
+                          headers={"Authorization": f"Bearer {token}"})
+    except requests.RequestException as e:
+        return False, f"could not reach Gmail ({e.__class__.__name__})"
+    if r.ok:
+        _ct_gmail_mark(company, last_used_at=dt.datetime.utcnow().isoformat() + "Z", last_error=None)
+        return True, None
+    try:
+        detail = (r.json().get("error") or {}).get("message") or r.text
+    except ValueError:
+        detail = r.text
+    if r.status_code in (401, 403):
+        _ct_gmail_tokens.pop(company, None)
+    err = f"Gmail refused the message: {str(detail)[:200]}"
+    _ct_gmail_mark(company, last_error=err[:300], last_error_at=dt.datetime.utcnow().isoformat() + "Z")
+    return False, err
+
+
+def _ct_gmail_manager(company):
+    """The company's own Manager (not platform support access): only they connect or remove its Gmail."""
+    me = _contractor_caller()
+    ok = company in CONTRACTOR_COMPANIES and me.get("company") == company and me.get("company_role") == "admin" \
+        and not CONTRACTOR_COMPANIES.info(company).get("is_demo")
+    return me, ok
+
+
+@app.route("/api/contractor/<company>/gmail", methods=["GET"])
+def contractor_gmail_status(company):
+    me = _contractor_caller()
+    if company not in CONTRACTOR_COMPANIES or not _ct_can_admin(me, company):
+        return jsonify({"ok": False, "error": "Only Managers can see this"}), 403
+    acct = _ct_gmail_account(company)
+    _me, can = _ct_gmail_manager(company)
+    out = {"ok": True, "available": _ct_gmail_on(), "can_connect": can, "connected": bool(acct)}
+    if acct:
+        out.update({k: acct.get(k) for k in ("email", "connected_by", "connected_at", "last_used_at", "last_error", "last_error_at")})
+    return jsonify(out)
+
+
+@app.route("/contractor/<company>/gmail/connect")
+def contractor_gmail_connect(company):
+    import secrets
+    from urllib.parse import urlencode
+    from itsdangerous import URLSafeTimedSerializer
+    me, can = _ct_gmail_manager(company)
+    if not can:
+        return "Only this company's Manager can connect Gmail.", 403
+    if not _ct_gmail_on():
+        return "Connect Gmail is not set up on the server yet.", 503
+    nonce = secrets.token_urlsafe(16)
+    session["gmail_nonce"] = nonce
+    state = URLSafeTimedSerializer(app.secret_key, salt="gmail-connect").dumps({"c": company, "u": me["name"], "n": nonce})
+    params = {"client_id": GOOGLE_OAUTH_CLIENT_ID, "redirect_uri": _ct_gmail_redirect_uri(), "response_type": "code",
+              "scope": CT_GMAIL_SCOPES, "access_type": "offline", "prompt": "consent select_account",
+              "include_granted_scopes": "false", "state": state}
+    _audit("gmail.connect_start", company, {})
+    return redirect("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params))
+
+
+@app.route("/contractor/gmail/callback")
+def contractor_gmail_callback():
+    import datetime as dt
+    from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+    back = lambda co, result: redirect(f"/contractor/{co}/settings?gmail={result}#gmailCard" if co else "/contractor-hub")
+    try:
+        st = URLSafeTimedSerializer(app.secret_key, salt="gmail-connect").loads(request.args.get("state", ""), max_age=900)
+    except (BadSignature, SignatureExpired):
+        return back("", "expired")
+    company = st.get("c") or ""
+    me, can = _ct_gmail_manager(company)
+    nonce = session.pop("gmail_nonce", None)
+    if not can or me.get("name") != st.get("u") or not nonce or nonce != st.get("n"):
+        _audit("gmail.connect_refused", company, {"reason": "state"})
+        return back(company if can else "", "refused")
+    if request.args.get("error") or not request.args.get("code"):
+        return back(company, "cancelled")
+    try:
+        r = requests.post("https://oauth2.googleapis.com/token", timeout=15, data={
+            "code": request.args["code"], "client_id": GOOGLE_OAUTH_CLIENT_ID, "client_secret": GOOGLE_OAUTH_CLIENT_SECRET,
+            "redirect_uri": _ct_gmail_redirect_uri(), "grant_type": "authorization_code"})
+        tok = r.json() if r.content else {}
+    except (requests.RequestException, ValueError):
+        return back(company, "error")
+    granted = set(str(tok.get("scope") or "").split())
+    if not r.ok or not tok.get("refresh_token") or "https://www.googleapis.com/auth/gmail.send" not in granted:
+        _audit("gmail.connect_failed", company, {"error": str(tok.get("error") or r.status_code)[:80],
+                                                  "send_scope": "https://www.googleapis.com/auth/gmail.send" in granted})
+        return back(company, "noscope" if r.ok else "error")
+    try:
+        u = requests.get("https://openidconnect.googleapis.com/v1/userinfo", timeout=10,
+                         headers={"Authorization": f"Bearer {tok['access_token']}"})
+        info = u.json() if u.ok else {}
+    except (requests.RequestException, ValueError):
+        info = {}
+    email = str(info.get("email") or "").strip().lower()
+    if not _EMAIL_RE.fullmatch(email) or info.get("email_verified") is False:
+        return back(company, "error")
+    now = dt.datetime.utcnow().isoformat() + "Z"
+    row = {"company": company, "provider": "gmail", "email": email[:160], "connected_by": me["name"][:80], "connected_at": now,
+           "refresh_token_enc": _ct_gmail_fernet().encrypt(tok["refresh_token"].encode()).decode(),
+           "last_error": None, "last_error_at": None, "last_used_at": None}
+    old = requests.get(f"{sb_url()}/rest/v1/contractor_mail_accounts?company=eq.{company}&provider=eq.gmail&select=company&limit=1",
+                       headers=sb_headers(), timeout=5)
+    if old.ok and old.json():
+        saved = requests.patch(f"{sb_url()}/rest/v1/contractor_mail_accounts?company=eq.{company}&provider=eq.gmail",
+                               json=row, headers=sb_headers(), timeout=8)
+    else:
+        saved = requests.post(f"{sb_url()}/rest/v1/contractor_mail_accounts", json=row, headers=sb_headers(), timeout=8)
+    if not saved.ok:
+        logger.error("[Gmail] save %s: %s %s", company, saved.status_code, saved.text[:200])
+        return back(company, "error")
+    _ct_gmail_tokens[company] = (tok["access_token"], _ptime.time() + int(tok.get("expires_in") or 3000), email)
+    _audit("gmail.connected", company, {"email": email})
+    return back(company, "connected")
+
+
+@app.route("/api/contractor/<company>/gmail/disconnect", methods=["POST"])
+def contractor_gmail_disconnect(company):
+    me, can = _ct_gmail_manager(company)
+    if not can:
+        return jsonify({"ok": False, "error": "Only this company's Manager can remove the Gmail connection"}), 403
+    acct = _ct_gmail_account(company)
+    if acct:
+        try:  # tell Google too, so the permission disappears from the account
+            refresh = _ct_gmail_fernet().decrypt(acct["refresh_token_enc"].encode()).decode()
+            requests.post("https://oauth2.googleapis.com/revoke", data={"token": refresh}, timeout=10)
+        except Exception as e:
+            logger.warning("[Gmail] revoke %s: %s", company, e)
+    # A sign-in credential, not business data: removing it is what the Manager asked for
+    requests.delete(f"{sb_url()}/rest/v1/contractor_mail_accounts?company=eq.{company}&provider=eq.gmail",
+                    headers=sb_headers(), timeout=8)
+    _ct_gmail_tokens.pop(company, None)
+    _audit("gmail.disconnected", company, {"email": (acct or {}).get("email", "")})
+    return jsonify({"ok": True})
 
 
 def _ct_send_email_async(to, cc, subject, html_body, reply_to=None, company=None, kind="notice"):

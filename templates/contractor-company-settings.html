@@ -122,6 +122,17 @@ footer{text-align:center;padding:16px;font-size:12px;color:#334155;border-top:1p
       <span class="hint" id="mailTestMsg" style="display:block;margin-top:6px;"></span>
     </div>
 
+    <div class="card" id="gmailCard" style="display:none;">
+      <h2>&#9993;&#65039; Send from your Gmail</h2>
+      <p class="hint" style="display:block;margin-bottom:10px;">Invoices, reminders and estimates go out from your company's Gmail and show up in its Sent folder. BSynch can only send; it can't read your email.</p>
+      <div id="gmailState" style="font-size:14px;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn-sm" id="gmailConnect" style="text-decoration:none;display:none;">Connect Gmail</a>
+        <button type="button" class="btn-sm btn-ghost" id="gmailOff" style="display:none;">Disconnect</button>
+      </div>
+      <span class="hint" id="gmailMsg" style="display:block;margin-top:8px;"></span>
+    </div>
+
     <div class="card">
       <h2>Estimates</h2>
       <div class="row">
@@ -385,6 +396,45 @@ document.getElementById('supBox').addEventListener('click', function(e){
   fetch(API + '/support', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hours: h})})
     .then(function(r){ return r.json(); }).then(function(d){ b.disabled = false; if(d.ok) renderSupport(d); else alert(d.error || 'Could not save'); });
 });
+
+var GMAIL_RESULT = {connected: ['#15803d', 'Gmail connected ✓ Send a test email to check it.'],
+  cancelled: ['#64748b', 'Cancelled. Nothing changed.'],
+  noscope: ['#dc2626', 'Google did not give permission to send. Try again and leave "Send email on your behalf" checked.'],
+  expired: ['#dc2626', 'That took too long. Try again.'], refused: ['#dc2626', 'Only this company\'s Manager can connect Gmail.'],
+  error: ['#dc2626', 'Could not connect Gmail. Try again.']};
+function loadGmail(){
+  fetch(API + '/gmail').then(function(r){ return r.json(); }).then(function(d){
+    if(!d.ok || !d.available) return;
+    document.getElementById('gmailCard').style.display = '';
+    var st = document.getElementById('gmailState'), c = document.getElementById('gmailConnect'), off = document.getElementById('gmailOff');
+    if(d.connected){
+      st.innerHTML = '&#9989; Sending from <b>' + esc(d.email) + '</b>' + (d.connected_by ? ' <span class="hint">(connected by ' + esc(d.connected_by) + ')</span>' : '') +
+        (d.last_error ? '<br><span style="color:#dc2626;">&#9888;&#65039; Last try failed: ' + esc(d.last_error) + ' Emails went out from BSynch instead.</span>' : '');
+      c.textContent = d.last_error ? 'Connect again' : 'Use another Gmail';
+    } else {
+      st.innerHTML = 'Not connected. Emails go out from BSynch with your company name, and replies come to your company email.';
+      c.textContent = 'Connect Gmail';
+    }
+    c.href = '/contractor/' + encodeURIComponent(COMPANY) + '/gmail/connect';
+    c.style.display = d.can_connect ? '' : 'none';
+    off.style.display = d.can_connect && d.connected ? '' : 'none';
+    if(!d.can_connect) st.innerHTML += '<br><span class="hint">Only the company\'s Manager can change this.</span>';
+  }).catch(function(){});
+}
+document.getElementById('gmailOff').onclick = function(){
+  if(!confirm('Stop sending from this Gmail? Emails will go out from BSynch again.')) return;
+  var b = this; b.disabled = true;
+  fetch(API + '/gmail/disconnect', {method:'POST'}).then(function(r){ return r.json(); }).then(function(d){
+    b.disabled = false; var m = document.getElementById('gmailMsg');
+    m.style.color = d.ok ? '#15803d' : '#dc2626'; m.textContent = d.ok ? 'Disconnected.' : (d.error || 'Could not disconnect');
+    loadGmail();
+  });
+};
+(function(){
+  var res = new URLSearchParams(location.search).get('gmail'), m = document.getElementById('gmailMsg');
+  if(res && GMAIL_RESULT[res]){ m.style.color = GMAIL_RESULT[res][0]; m.textContent = GMAIL_RESULT[res][1]; history.replaceState(null, '', location.pathname + '#gmailCard'); }
+})();
+loadGmail();
 
 if(CT.user) document.getElementById('hdrUser').textContent = 'Hi, ' + CT.user;
 fetch(API + '/profile').then(function(r){ return r.json(); }).then(function(d){
