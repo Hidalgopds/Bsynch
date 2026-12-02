@@ -375,8 +375,9 @@ A._ct_digest_day["checked"] = 1e18           # no daily digests during tests
 MAIL = []                                     # every email the app tries to send
 
 
-def _fake_mail(to, cc, subject, html, reply_to=None, from_name=None):
-    MAIL.append({"to": list(to or []), "cc": list(cc or []), "subject": subject, "html": html, "from": from_name})
+def _fake_mail(to, cc, subject, html, reply_to=None, from_name=None, attachments=None):
+    MAIL.append({"to": list(to or []), "cc": list(cc or []), "subject": subject, "html": html, "from": from_name,
+                 "attachments": list(attachments or [])})
     return True, None
 
 

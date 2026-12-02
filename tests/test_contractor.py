@@ -76,6 +76,15 @@ cp = [m for m in MAIL if m["to"] == ["archive@hicons.example"]]
 check("sent invoice copied to the archive inbox, client never sees it",
       r.json["ok"] and len(cp) == 1 and "[Copy] Invoice" in cp[0]["subject"] and "c@example.com" in cp[0]["html"]
       and all("archive@hicons.example" not in (m["to"] + m["cc"]) for m in MAIL if m not in cp))
+cl = [m for m in MAIL if m["to"] == ["c@example.com"]]
+att = (cl[0]["attachments"] if cl else []) or [("", b"", "")]
+check("invoice email carries the invoice as a PDF attachment",
+      att[0][0].endswith(".pdf") and att[0][2] == "application/pdf" and att[0][1][:5] == b"%PDF-" and "attached to this email as a PDF" in cl[0]["html"])
+check("archive copy carries the PDF too", cp and cp[0]["attachments"] and cp[0]["attachments"][0][1][:5] == b"%PDF-")
+_odd = A._ct_invoice_pdf({"invoice_number": "H<1>", "items": [{"description": "Piso & baño 中文 \U0001F600\n" + "línea larga " * 400, "qty": 2.5,
+                                                               "amount": 10, "total": 25}] * 40,
+                         "company_snapshot": {"display_name": "Test & Co", "logo": "data:image/png;base64,bad"}, "discount": 1, "tax": 2})
+check("invoice PDF survives odd text, a broken logo and many pages", _odd and _odd[:5] == b"%PDF-")
 inv_row = [x for x in DB["contractor_invoices"] if x["id"] == inv2["id"]][0]
 check("sent invoice is marked sent with a public link", inv_row.get("status") == "sent" and inv_row.get("public_token"))
 pub = anon.get("/api/public/invoice/" + inv_row["public_token"])

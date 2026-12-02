@@ -7738,10 +7738,13 @@ def _ct_mail_via():
     return "resend" if RESEND_API_KEY else "smtp" if CONTRACTOR_SMTP_HOST and CONTRACTOR_SMTP_PASSWORD else "gmail"
 
 
-def _ct_send_email(to, cc, subject, html_body, reply_to=None, from_name=None):
+def _ct_send_email(to, cc, subject, html_body, reply_to=None, from_name=None, attachments=None):
     """Send an email. Order: Resend over HTTPS (RESEND_API_KEY; hosts like Render block SMTP
-    ports), the contractor mailbox (CONTRACTOR_SMTP_*), then the app's Gmail. Returns (ok, error)."""
+    ports), the contractor mailbox (CONTRACTOR_SMTP_*), then the app's Gmail. Returns (ok, error).
+    attachments: [(filename, bytes, mime type)], e.g. the invoice PDF."""
     from email.utils import formataddr
+    import base64
+    attachments = [a for a in (attachments or []) if a and a[1]]
     to = [t for t in (to or []) if t]
     cc = [c for c in (cc or []) if c and c not in to]
     if not to:
@@ -7754,8 +7757,10 @@ def _ct_send_email(to, cc, subject, html_body, reply_to=None, from_name=None):
             body["cc"] = cc
         if reply_to:
             body["reply_to"] = reply_to
+        if attachments:
+            body["attachments"] = [{"filename": fn, "content": base64.b64encode(data).decode()} for fn, data, _m in attachments]
         try:
-            r = requests.post("https://api.resend.com/emails", json=body, timeout=15,
+            r = requests.post("https://api.resend.com/emails", json=body, timeout=30,
                               headers={"Authorization": f"Bearer {RESEND_API_KEY}"})
         except requests.RequestException as e:
             logger.error("[Contractor email] resend: %s", e)
@@ -7775,7 +7780,7 @@ def _ct_send_email(to, cc, subject, html_body, reply_to=None, from_name=None):
         if not SMTP_EMAIL or not SMTP_PASSWORD:
             return False, "Email is not configured on the server (CONTRACTOR_SMTP_HOST / CONTRACTOR_SMTP_PASSWORD or RESEND_API_KEY)"
         host, user, password, ports = "smtp.gmail.com", SMTP_EMAIL, SMTP_PASSWORD, [465, 587]
-    msg = MIMEMultipart("alternative")
+    msg = MIMEMultipart("mixed" if attachments else "alternative")
     msg["Subject"] = subject
     msg["From"] = formataddr((name, user))
     msg["To"] = ", ".join(to)
@@ -7784,6 +7789,11 @@ def _ct_send_email(to, cc, subject, html_body, reply_to=None, from_name=None):
     if reply_to:
         msg["Reply-To"] = reply_to
     msg.attach(MIMEText(html_body, "html"))
+    for fn, data, mime in attachments:
+        from email.mime.application import MIMEApplication
+        part = MIMEApplication(data, _subtype=(mime or "application/octet-stream").split("/")[-1])
+        part.add_header("Content-Disposition", "attachment", filename=fn)
+        msg.attach(part)
     last = None
     for port in ports:
         try:
@@ -7852,7 +7862,7 @@ def _ct_bg(fn, *args, **kwargs):
     _threading.Thread(target=run, daemon=True).start()
 
 
-def _ct_mail(company, kind, to, cc, subject, html_body, reply_to=None, from_name=None, ref="", sent_by=""):
+def _ct_mail(company, kind, to, cc, subject, html_body, reply_to=None, from_name=None, ref="", sent_by="", attachments=None):
     """Send and record it in the Mail room log (sent or failed, with the reason)."""
     if CONTRACTOR_COMPANIES.info(company).get("is_demo"):
         # Demo companies (Settings): their invented clients use example.com, which never gets real mail.
@@ -7864,7 +7874,8 @@ def _ct_mail(company, kind, to, cc, subject, html_body, reply_to=None, from_name
     if company and not to and CONTRACTOR_COMPANIES.info(company).get("is_demo"):
         ok, err = False, "demo company: sample address, not sent"
     else:
-        ok, err = _ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name)
+        ok, err = (_ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name, attachments=attachments)
+                   if attachments else _ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name))
     try:
         requests.post(f"{sb_url()}/rest/v1/contractor_mail_log", headers=sb_headers(), timeout=5, json={
             "company": company, "kind": kind[:40], "ref": str(ref or "")[:80], "to_addrs": ", ".join(to or [])[:1000],
@@ -10477,7 +10488,183 @@ def contractor_invoice_update(invoice_id):
     return jsonify({"ok": True, "invoice": row})
 
 
-def _ct_invoice_email_html(inv, message, link):
+def _ct_pdf_text(v):
+    """Text safe for a PDF paragraph: built-in fonts only know Western characters, and < & > are markup."""
+    s = str(v if v is not None else "").encode("cp1252", "replace").decode("cp1252")
+    return _html_escape(s).replace("\n", "<br/>")
+
+
+def _ct_invoice_pdf(inv):
+    """The invoice as a letter-size PDF (same look as the invoice page), attached to the email so the
+    client has it even when their company's network blocks links. Returns bytes, or None on failure."""
+    import io, datetime as dt
+    try:
+        from reportlab.lib.pagesizes import letter
+        from reportlab.lib.units import inch
+        from reportlab.lib.colors import HexColor, white
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.utils import ImageReader
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Table, TableStyle, Spacer, Image
+        co = inv.get("company_snapshot") or {}
+        navy = HexColor(co.get("brand_primary") if _HEX_COLOR.fullmatch(str(co.get("brand_primary") or "")) else "#0d1b36")
+        gold = HexColor(co.get("brand_accent") if _HEX_COLOR.fullmatch(str(co.get("brand_accent") or "")) else "#e8a317")
+        muted, line, soft = HexColor("#6b7280"), HexColor("#e5e7eb"), HexColor("#f3f4f8")
+        money = lambda v: f"${_ct_money(v):,.2f}"
+
+        def fdate(d):
+            try:
+                x = dt.date.fromisoformat(str(d)[:10])
+                return f"{x.month}/{x.day}/{x.year}"
+            except ValueError:
+                return str(d or "")
+
+        def qty(v):
+            q = _ct_money(v)
+            return f"{q:.2f}" if q % 1 else f"{int(q)}"
+
+        st = lambda name, **k: ParagraphStyle(name, fontName=k.pop("font", "Helvetica"), **k)
+        s_body = st("b", fontSize=9.5, leading=13)
+        s_muted = st("m", fontSize=9, leading=12.5, textColor=muted)
+        s_lbl = st("l", fontSize=7.5, leading=10, textColor=gold, font="Helvetica-Bold")
+        s_name = st("n", fontSize=10.5, leading=13, textColor=navy, font="Helvetica-Bold")
+        s_title = st("t", fontSize=32, leading=34, textColor=navy, font="Helvetica-Bold", alignment=2)
+        s_tag = st("tg", fontSize=9, leading=12, textColor=gold, font="Helvetica-Oblique", alignment=2)
+        s_logo_txt = st("lt", fontSize=20, leading=24, textColor=navy, font="Helvetica-Bold")
+        s_th = st("th", fontSize=8, leading=10, textColor=white, font="Helvetica-Bold")
+        s_th_r = st("thr", parent=s_th, alignment=2)
+        s_th_c = st("thc", parent=s_th, alignment=1)
+        s_td_r = st("tdr", fontSize=9.5, leading=13, alignment=2)
+        s_td_c = st("tdc", fontSize=9.5, leading=13, alignment=1)
+        s_meta_k = st("mk", fontSize=7.5, leading=10, textColor=muted)
+        s_meta_v = st("mv", fontSize=10, leading=13, textColor=navy, font="Helvetica-Bold")
+        s_thanks = st("th2", fontSize=10.5, leading=14, textColor=navy, font="Helvetica-Bold", alignment=1)
+        P = lambda t, s: Paragraph(t, s)
+        W = letter[0] - 1.2 * inch
+
+        # Header: logo (or name) on the left, INVOICE on the right
+        logo_cell = P(_ct_pdf_text(co.get("display_name")), s_logo_txt)
+        raw = _ct_logo_bytes(co.get("logo"))
+        if raw:
+            try:
+                img = ImageReader(io.BytesIO(raw))
+                iw, ih = img.getSize()
+                scale = min(2.6 * inch / iw, 1.0 * inch / ih)
+                logo_cell = Image(io.BytesIO(raw), width=iw * scale, height=ih * scale, hAlign="LEFT")
+            except Exception:
+                pass
+        title = [P("INVOICE", s_title)] + ([P(f'"{_ct_pdf_text(co.get("tagline"))}"', s_tag)] if co.get("tagline") else [])
+        head = Table([[logo_cell, title]], colWidths=[W * 0.55, W * 0.45])
+        head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                  ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+
+        # From / Bill to / meta box
+        emails = co.get("emails") or []
+        addr = [a.strip() for a in str(co.get("address") or "").split("\n") if a.strip()]
+        from_lines = "\n".join(addr + [x for x in (co.get("phone"), emails[0] if emails else "") if x])
+        frm = [P("FROM", s_lbl), P(_ct_pdf_text(co.get("display_name")), s_name), P(_ct_pdf_text(from_lines), s_muted)]
+        bill = [P("BILL TO", s_lbl), P(_ct_pdf_text(inv.get("bill_to") or "-"), s_name)]
+        if inv.get("bill_address"):
+            bill.append(P(_ct_pdf_text(inv["bill_address"]), s_muted))
+        if inv.get("job_site"):
+            bill += [Spacer(1, 6), P("JOB SITE", s_lbl), P(_ct_pdf_text(inv["job_site"]), s_body)]
+        meta_rows = [[[P("INVOICE NO.", s_meta_k), P(_ct_pdf_text(inv.get("invoice_number")), s_meta_v)],
+                      [P("DATE", s_meta_k), P(_ct_pdf_text(fdate(inv.get("invoice_date"))), s_body)]],
+                     [[P("CUSTOMER ID", s_meta_k), P(_ct_pdf_text(inv.get("customer_id") or "-"), s_body)],
+                      [P("PAYMENT TERMS", s_meta_k), P(_ct_pdf_text(inv.get("payment_terms") or "-"), s_meta_v)]]]
+        if inv.get("due_date") and str(inv["due_date"]) > str(inv.get("invoice_date") or ""):
+            meta_rows.append([[P("DUE DATE", s_meta_k), P(_ct_pdf_text(fdate(inv["due_date"])), s_meta_v)], ""])
+        meta = Table(meta_rows, colWidths=[1.45 * inch, 1.45 * inch])
+        meta.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), soft), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 9)]))
+        side = W - 2.9 * inch
+        mid = Table([[frm, bill, meta]], colWidths=[side / 2, side / 2, 2.9 * inch])
+        mid.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+
+        # Lines
+        rows = [[P("DESCRIPTION", s_th), P("QTY", s_th_c), P("AMOUNT", s_th_r), P("TOTAL", s_th_r)]]
+        def chunks(text, size=1200):
+            """A table row can't break across pages, so a very long description goes in several rows."""
+            out, cur = [], ""
+            for ln in str(text or "").split("\n"):
+                while len(ln) > size:
+                    cut = ln.rfind(" ", 0, size)
+                    cut = cut if cut > size // 2 else size
+                    out, cur = (out + [cur] if cur else out) + [ln[:cut]], ""
+                    ln = ln[cut:].lstrip()
+                if cur and len(cur) + len(ln) + 1 > size:
+                    out, cur = out + [cur], ln
+                else:
+                    cur = f"{cur}\n{ln}" if cur else ln
+            return out + [cur] if cur or not out else out
+
+        for it in inv.get("items") or []:
+            parts = chunks(it.get("description"))
+            rows.append([P(_ct_pdf_text(parts[0]), s_body), P(qty(it.get("qty")), s_td_c),
+                         P(money(it.get("amount")), s_td_r), P(money(it.get("total")), s_td_r)])
+            rows += [[P(_ct_pdf_text(p), s_body), "", "", ""] for p in parts[1:]]
+        lines = Table(rows, colWidths=[W - 2.9 * inch, 0.7 * inch, 1.1 * inch, 1.1 * inch], repeatRows=1)
+        lines.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), navy), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                   ("LINEBELOW", (0, 1), (-1, -1), 0.5, line),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
+
+        # Totals
+        tot = [["Subtotal", money(inv.get("subtotal"))]]
+        if _ct_money(inv.get("discount")):
+            tot.append(["Discount", "-" + money(inv.get("discount"))])
+        if _ct_money(inv.get("tax")):
+            tot.append([f"Sales tax ({float(inv.get('tax_rate') or 0):g}%)", money(inv.get("tax"))])
+        tot.append(["TOTAL DUE", money(inv.get("total"))])
+        totals = Table(tot, colWidths=[1.9 * inch, 1.5 * inch], hAlign="RIGHT")
+        n = len(tot) - 1
+        totals.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "Helvetica", 9.5), ("TEXTCOLOR", (0, 0), (-1, n - 1), muted),
+                                    ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("BACKGROUND", (0, n), (-1, n), navy),
+                                    ("TEXTCOLOR", (0, n), (0, n), white), ("TEXTCOLOR", (1, n), (1, n), gold),
+                                    ("FONT", (0, n), (0, n), "Helvetica-Bold", 10.5), ("FONT", (1, n), (1, n), "Helvetica-Bold", 15),
+                                    ("TOPPADDING", (0, n), (-1, n), 9), ("BOTTOMPADDING", (0, n), (-1, n), 9)]))
+
+        story = [head, Spacer(1, 18), mid, Spacer(1, 22), lines, Spacer(1, 12), totals]
+        if co.get("payment_note"):
+            pay = Table([[[P("PAYMENT", st("pt", fontSize=8, leading=11, textColor=navy, font="Helvetica-Bold")),
+                           P(_ct_pdf_text(co["payment_note"]), s_muted)]]], colWidths=[5 * inch], hAlign="LEFT")
+            pay.setStyle(TableStyle([("LINEBEFORE", (0, 0), (0, 0), 2.5, gold), ("LEFTPADDING", (0, 0), (-1, -1), 9)]))
+            story += [Spacer(1, 22), pay]
+        if co.get("footer_note"):
+            story += [Spacer(1, 28), P(_ct_pdf_text(co["footer_note"]), s_thanks)]
+
+        footer = "  |  ".join(str(x) for x in (co.get("display_name"), co.get("subtitle"), addr[-1] if addr else "",
+                                                co.get("phone"), emails[0] if emails else "") if x)
+        footer = footer.encode("cp1252", "replace").decode("cp1252")
+
+        def on_page(c, doc):
+            c.saveState()
+            c.setFont("Helvetica", 7.5)
+            c.setFillColor(muted)
+            c.drawCentredString(letter[0] / 2, 0.42 * inch, footer[:160])
+            if doc.page > 1:
+                c.drawRightString(letter[0] - 0.6 * inch, 0.42 * inch, f"Invoice {inv.get('invoice_number') or ''} - page {doc.page}")
+            c.restoreState()
+
+        buf = io.BytesIO()
+        SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch, topMargin=0.55 * inch,
+                          bottomMargin=0.75 * inch, title=f"Invoice {inv.get('invoice_number') or ''}",
+                          author=str(co.get("display_name") or "")).build(story, onFirstPage=on_page, onLaterPages=on_page)
+        return buf.getvalue()
+    except Exception as e:
+        logger.error("[Invoice PDF] %s: %s", inv.get("invoice_number"), e)
+        return None
+
+
+def _ct_invoice_pdf_attachment(inv):
+    """[(filename, bytes, mime)] for the email, or [] if the PDF could not be made (the email still goes out)."""
+    data = _ct_invoice_pdf(inv)
+    if not data:
+        return []
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", str(inv.get("invoice_number") or "invoice"))[:40]
+    return [(f"Invoice-{name}.pdf", data, "application/pdf")]
+
+
+def _ct_invoice_email_html(inv, message, link, attached=False):
     co = inv.get("company_snapshot") or {}
     navy = co.get("brand_primary") if _HEX_COLOR.fullmatch(str(co.get("brand_primary") or "")) else "#0d1b36"
     gold = co.get("brand_accent") if _HEX_COLOR.fullmatch(str(co.get("brand_accent") or "")) else "#e8a317"
@@ -10505,15 +10692,16 @@ def _ct_invoice_email_html(inv, message, link):
     </table>
     {_ct_totals_email_rows(inv)}
     <div style="text-align:right;margin-top:14px;font-size:18px"><b>Total due: <span style="color:{navy}">{money(inv.get('total'))}</span></b></div>
-    <div style="text-align:center;margin:26px 0 8px">
-      <a href="{link}" style="background:{navy};color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;display:inline-block">View and download the invoice</a>
+    {'<p style="font-size:13px;color:#374151;text-align:center;margin:22px 0 0">&#128206; The invoice is attached to this email as a PDF.</p>' if attached else ''}
+    <div style="text-align:center;margin:14px 0 8px">
+      <a href="{link}" style="background:{navy};color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;display:inline-block">View the invoice online</a>
     </div>
     <p style="font-size:12px;color:#6b7280;text-align:center">{_html_escape(co.get('payment_note'))}</p>
   </div>
 </div>"""
 
 
-def _ct_archive_copy(company, kind, number, to, cc, html, sent_by, ref):
+def _ct_archive_copy(company, kind, number, to, cc, html, sent_by, ref, attachments=None):
     """Settings → archive email: every invoice or estimate sent also goes there, in its own message,
     so the company keeps a searchable copy (the client never sees this address)."""
     archive = str(_ct_profile(company).get("archive_email") or "").strip().lower()
@@ -10526,7 +10714,7 @@ def _ct_archive_copy(company, kind, number, to, cc, html, sent_by, ref):
             f'{(" &middot; cc " + _html_escape(", ".join(cc))) if cc else ""} &middot; by {_html_escape(sent_by)} &middot; '
             f'{dt.datetime.utcnow().strftime("%Y-%m-%d %H:%M")} UTC</div>')
     _ct_bg(_ct_mail, company, "archive", [archive], [], f"[Copy] {kind.title()} {number} sent to {', '.join(to)}"[:300],
-           head + html, None, "BSynch", ref, sent_by)
+           head + html, None, "BSynch", ref, sent_by, attachments)
 
 
 @app.route("/api/contractor/invoices/<invoice_id>/send", methods=["POST"])
@@ -10557,15 +10745,16 @@ def contractor_invoice_send(invoice_id):
                        headers=sb_headers(), timeout=5)
     link = f"{_ct_web_base(inv['company'])}i/{token}"
     co = inv.get("company_snapshot") or {}
-    message = str(data.get("message") or "").strip()[:2000] or "Please find your invoice below."
-    inv_html = _ct_invoice_email_html(inv, message, link)
+    message = str(data.get("message") or "").strip()[:2000] or "Please find your invoice attached."
+    pdf = _ct_invoice_pdf_attachment(inv)   # the PDF travels with the email: some company networks block links
+    inv_html = _ct_invoice_email_html(inv, message, link, attached=bool(pdf))
     ok, e = _ct_mail(inv["company"], "invoice", to, cc, f"Invoice {inv['invoice_number']} from {co.get('display_name') or ''}".strip(),
                            inv_html, reply_to=(co.get("emails") or [None])[0],
                            from_name=co.get("display_name") or CONTRACTOR_COMPANIES.get(inv["company"]),
-                           ref=inv["id"], sent_by=me["name"])
+                           ref=inv["id"], sent_by=me["name"], attachments=pdf)
     if not ok:
         return jsonify({"ok": False, "error": e, "link": link}), 502
-    _ct_archive_copy(inv["company"], "invoice", inv["invoice_number"], to, cc, inv_html, me["name"], inv["id"])
+    _ct_archive_copy(inv["company"], "invoice", inv["invoice_number"], to, cc, inv_html, me["name"], inv["id"], attachments=pdf)
     now = dt.datetime.utcnow().isoformat() + "Z"
     upd = {"sent_at": now, "sent_to": ", ".join(to), "sent_cc": ", ".join(cc),
            "status_history": (inv.get("status_history") or []) + [{"status": "sent", "at": now, "by": me["name"][:80], "note": ("Sent again to " if again else "Sent to ") + ", ".join(to)}]}
@@ -10772,7 +10961,7 @@ def contractor_invoice_remind(invoice_id):
                            _ct_reminder_email_html(inv, f"{_ct_web_base(inv['company'])}i/{inv['public_token']}", days),
                            reply_to=(co.get("emails") or [None])[0],
                            from_name=co.get("display_name") or CONTRACTOR_COMPANIES.get(inv["company"]),
-                           ref=inv["id"], sent_by=me["name"])
+                           ref=inv["id"], sent_by=me["name"], attachments=_ct_invoice_pdf_attachment(inv))
     if not ok:
         return jsonify({"ok": False, "error": e}), 502
     now = dt.datetime.utcnow().isoformat() + "Z"
