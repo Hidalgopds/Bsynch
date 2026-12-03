@@ -241,6 +241,35 @@ r = send("POST", "/api/contractor/bsynch/invoices/resend", "Bob", {"ids": ids})
 check("resend: ids of another company are ignored", r.status_code == 403 or (r.json.get("queued") == 0 and not MAIL))
 check("resend: nothing selected", send("POST", "/api/contractor/hicons/invoices/resend", "Hana", {"ids": []}).status_code == 400)
 
+# ── estimate drafted by AI from a pasted email (nothing saved) ──
+import json as _json, types as _types
+_AI_CALLS = []
+class _FakeMsgs:
+    def create(self, **kw):
+        _AI_CALLS.append(kw)
+        body = {"title": "Bathroom repaint", "client_name": "Lia Gomez", "client_email": "LIA@example.com",
+                "location": "12 Oak St", "notes": "Needs it before Friday",
+                "items": [{"description": "Paint bathroom walls", "qty": 1, "amount": 0},
+                          {"description": "Replace caulk", "qty": 0, "amount": 45}]}
+        return _types.SimpleNamespace(stop_reason="end_turn", content=[_types.SimpleNamespace(type="text", text=_json.dumps(body))])
+_saved_ai = A._ANTHROPIC_CLIENT
+A._ANTHROPIC_CLIENT = _types.SimpleNamespace(beta=_types.SimpleNamespace(messages=_FakeMsgs()))
+n_est = len(DB["contractor_estimates"])
+email = "Hi, this is Lia Gomez (lia@example.com). Can you repaint my bathroom at 12 Oak St and redo the caulk? Before Friday please."
+r = send("POST", "/api/contractor/hicons/estimates/ai-draft", "Hana", {"text": email})
+d = r.json
+check("ai draft: fills title, client, email, address and lines", d["ok"] and d["client_name"] == "Lia Gomez" and d["client_email"] == "lia@example.com"
+      and d["location"] == "12 Oak St" and len(d["items"]) == 2 and d["notes"])
+check("ai draft: unknown price stays 0, bad qty becomes 1", d["items"][0]["amount"] == 0 and d["items"][1]["qty"] == 1 and d["items"][1]["amount"] == 45)
+check("ai draft: nothing is saved", len(DB["contractor_estimates"]) == n_est)
+check("ai draft: the pasted text is sent as data, with a no-invented-prices rule", "Never invent prices" in _AI_CALLS[-1]["system"] and email in _AI_CALLS[-1]["messages"][0]["content"])
+check("ai draft: empty text refused", send("POST", "/api/contractor/hicons/estimates/ai-draft", "Hana", {"text": "hi"}).status_code == 400)
+check("ai draft: other company blocked", send("POST", "/api/contractor/hicons/estimates/ai-draft", "Bob", {"text": email}).status_code == 403)
+check("ai draft: signed-out blocked", anon.post("/api/contractor/hicons/estimates/ai-draft", json={"text": email}).status_code in (401, 403))
+A._ANTHROPIC_CLIENT = None
+check("ai draft: clear message when AI is not set up", send("POST", "/api/contractor/hicons/estimates/ai-draft", "Hana", {"text": email}).status_code == 503)
+A._ANTHROPIC_CLIENT = _saved_ai
+
 # ── PWA opens on Projects ──
 r = get("/contractor/hicons?source=pwa", "Hana")
 check("app icon opens the Projects screen", r.status_code in (301, 302) and "/contractor/projects" in r.headers.get("Location", ""))

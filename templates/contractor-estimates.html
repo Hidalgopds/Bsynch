@@ -77,6 +77,11 @@ td.r,th.r{text-align:right;}
 .lines-foot b{margin-left:auto;font-size:18px;}
 .ed-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;}
 .msg{font-size:13px;color:#b91c1c;margin-top:8px;min-height:16px;text-align:right;}
+.ai-box{background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:10px 12px;margin-bottom:12px;}
+.ai-box textarea{width:100%;min-height:90px;margin-top:8px;}
+.ai-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;}
+.ai-out{font-size:12px;color:#0f766e;}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0;}
 footer{text-align:center;padding:16px;font-size:12px;color:#566275;}
 </style>
 </head>
@@ -107,6 +112,14 @@ footer{text-align:center;padding:16px;font-size:12px;color:#566275;}
 <div class="ct-modal" id="edModal" role="dialog" aria-modal="true" aria-labelledby="edTitle">
   <div class="ed">
     <h3 id="edTitle">New estimate</h3>
+    <div class="ai-box" id="aiBox">
+      <button class="more" id="aiToggle" type="button" style="margin-top:0;" aria-expanded="false">&#10024; Fill it from the client's email or message</button>
+      <div id="aiPanel" style="display:none;">
+        <label for="aiText" class="sr-only">Client's email or message</label>
+        <textarea id="aiText" maxlength="20000" placeholder="Paste here the client's email, text or WhatsApp message asking for the work..."></textarea>
+        <div class="ai-row"><button class="btn sm" id="aiGo" type="button">&#10024; Fill with AI</button><span class="ai-out" id="aiOut"></span></div>
+      </div>
+    </div>
     <div class="field"><label for="fTitle">Title</label><input id="fTitle" maxlength="160" placeholder="e.g. Bathroom remodel – master bath"></div>
     <div class="grid" style="margin-top:10px;">
       <div class="field"><label for="fClient">Client</label><input id="fClient" maxlength="160" list="clientList" autocomplete="off" placeholder="Name or company"><datalist id="clientList"></datalist></div>
@@ -252,6 +265,8 @@ function openEditor(e){
   var rate = e ? parseFloat(e.tax_rate) || 0 : defaultTax;
   document.getElementById('fTax').value = rate ? rate : '';
   document.getElementById('edMsg').textContent = '';
+  document.getElementById('aiPanel').style.display = 'none'; document.getElementById('aiToggle').setAttribute('aria-expanded', 'false');
+  document.getElementById('aiText').value = ''; document.getElementById('aiOut').textContent = '';
   recalc();
   document.getElementById('edModal').classList.add('open');
   document.getElementById('fTitle').focus();
@@ -263,6 +278,36 @@ document.getElementById('fClient').addEventListener('change', function(){
   var c = clients.find(function(x){ return x.name.toLowerCase() === this.value.trim().toLowerCase(); }, this);
   if(c && c.email && !document.getElementById('fEmail').value) document.getElementById('fEmail').value = c.email;
 });
+// Paste the client's email: the AI fills what it finds; prices it doesn't know stay at 0 to set by hand
+document.getElementById('aiToggle').onclick = function(){
+  var p = document.getElementById('aiPanel'), open = p.style.display === 'none';
+  p.style.display = open ? '' : 'none'; this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open) document.getElementById('aiText').focus();
+};
+document.getElementById('aiGo').onclick = function(){
+  var b = this, out = document.getElementById('aiOut'), text = document.getElementById('aiText').value.trim();
+  if(text.length < 15){ out.style.color = '#b91c1c'; out.textContent = "Paste the client's email or message first."; return; }
+  b.disabled = true; out.style.color = '#566275'; out.textContent = 'Reading...';
+  fetch(API + '/estimates/ai-draft', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text: text})})
+    .then(function(r){ return r.json(); }).then(function(d){
+      b.disabled = false;
+      if(!d.ok){ out.style.color = '#b91c1c'; out.textContent = d.error || 'Could not read it'; return; }
+      // Only empty fields are filled, so nothing typed by hand is lost
+      [['title','fTitle'],['client_name','fClient'],['client_email','fEmail'],['location','fLoc']].forEach(function(p){
+        var el = document.getElementById(p[1]); if(d[p[0]] && !el.value.trim()) el.value = d[p[0]];
+      });
+      if(d.notes){ var n = document.getElementById('fNotes'); n.value = n.value.trim() ? n.value.trim() + '\n\n' + d.notes : d.notes; }
+      if(d.items && d.items.length){
+        var box = document.getElementById('lineBox'), blank = readLines().length === 0;
+        if(blank) box.innerHTML = '';
+        box.insertAdjacentHTML('beforeend', d.items.map(function(it){ return lineHtml({description: it.description, qty: it.qty, amount: it.amount || ''}); }).join(''));
+        recalc();
+      }
+      var noPrice = (d.items || []).filter(function(it){ return !parseFloat(it.amount); }).length;
+      out.style.color = '#0f766e';
+      out.textContent = '\u2713 Filled ' + (d.items || []).length + ' line' + ((d.items || []).length === 1 ? '' : 's') + '.' + (noPrice ? ' Set the price on ' + noPrice + ' of them.' : '') + ' Review everything before saving.';
+    }).catch(function(){ b.disabled = false; out.style.color = '#b91c1c'; out.textContent = 'Connection error.'; });
+};
 document.getElementById('edSave').onclick = function(){
   var b = this, msg = document.getElementById('edMsg'), body = {};
   Object.keys(F).forEach(function(k){ body[k] = document.getElementById(F[k]).value.trim(); });
