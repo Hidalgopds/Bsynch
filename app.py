@@ -11006,13 +11006,24 @@ def contractor_invoice_send(invoice_id):
     if again and not data.get("resend"):
         return jsonify({"ok": False, "already_sent": True, "sent_at": inv["sent_at"], "sent_to": inv.get("sent_to") or "",
                         "error": f"This invoice was already sent to {inv.get('sent_to') or 'the client'}. Confirm to send it again."}), 409
+    ok, e, link, now = _ct_invoice_deliver(inv, me, to, cc, data.get("message"))
+    if not ok:
+        return jsonify({"ok": False, "error": e, "link": link}), 502
+    return jsonify({"ok": True, "sent_at": now, "link": link})
+
+
+def _ct_invoice_deliver(inv, me, to, cc, message=None):
+    """Email one invoice (with its PDF and link), keep the archive copy and mark it sent.
+    (ok, error, link, sent_at)."""
+    import secrets, datetime as dt
+    again = bool(inv.get("sent_at"))
     token = inv.get("public_token") or secrets.token_urlsafe(24)
     if not inv.get("public_token"):
         requests.patch(f"{sb_url()}/rest/v1/contractor_invoices?id=eq.{inv['id']}", json={"public_token": token},
                        headers=sb_headers(), timeout=5)
     link = f"{_ct_web_base(inv['company'])}i/{token}"
     co = inv.get("company_snapshot") or {}
-    message = str(data.get("message") or "").strip()[:2000] or "Please find your invoice attached."
+    message = str(message or "").strip()[:2000] or "Please find your invoice attached."
     pdf = _ct_invoice_pdf_attachment(inv)   # the PDF travels with the email: some company networks block links
     inv_html = _ct_invoice_email_html(inv, message, link, attached=bool(pdf))
     ok, e = _ct_mail(inv["company"], "invoice", to, cc, f"Invoice {inv['invoice_number']} from {co.get('display_name') or ''}".strip(),
@@ -11020,7 +11031,7 @@ def contractor_invoice_send(invoice_id):
                            from_name=co.get("display_name") or CONTRACTOR_COMPANIES.get(inv["company"]),
                            ref=inv["id"], sent_by=me["name"], attachments=pdf)
     if not ok:
-        return jsonify({"ok": False, "error": e, "link": link}), 502
+        return False, e, link, None
     _ct_archive_copy(inv["company"], "invoice", inv["invoice_number"], to, cc, inv_html, me["name"], inv["id"], attachments=pdf)
     now = dt.datetime.utcnow().isoformat() + "Z"
     upd = {"sent_at": now, "sent_to": ", ".join(to), "sent_cc": ", ".join(cc),
@@ -11029,7 +11040,48 @@ def contractor_invoice_send(invoice_id):
         upd["status"] = "sent"
     requests.patch(f"{sb_url()}/rest/v1/contractor_invoices?id=eq.{inv['id']}", json=upd, headers=sb_headers(), timeout=5)
     _ct_remember_contacts(inv["company"], to, inv.get("bill_to") or "", me["name"])
-    return jsonify({"ok": True, "sent_at": now, "link": link})
+    return True, None, link, now
+
+
+@app.route("/api/contractor/<company>/invoices/resend", methods=["POST"])
+def contractor_invoices_resend(company):
+    """Send several invoices again at once (e.g. after connecting the company's Gmail), each to the
+    people it went to before, or to the work order's client email if it was never sent. Paid ones are skipped.
+    They go out in the background; each result shows in the Mail room and in the invoice's history."""
+    me, err = _ct_invoice_guard(company)
+    if err:
+        return err
+    ids = [str(i) for i in ((request.get_json() or {}).get("ids") or []) if re.fullmatch(r"[0-9a-fA-F-]{36}", str(i))][:100]
+    if not ids:
+        return jsonify({"ok": False, "error": "Select the invoices to send again"}), 400
+    r = requests.get(f"{sb_url()}/rest/v1/contractor_invoices?company=eq.{company}&id=in.({','.join(ids)})&select=*",
+                     headers=sb_headers(), timeout=8)
+    rows = [i for i in (r.json() if r.ok else []) if i.get("status") != "paid"]
+    split = lambda s: [a.strip().lower() for a in re.split(r"[,;\s]+", str(s or "")) if _EMAIL_RE.fullmatch(a.strip())]
+    jobs = {}
+    need = [i["job_id"] for i in rows if not split(i.get("sent_to")) and i.get("job_id")]
+    if need:
+        jr = requests.get(f"{sb_url()}/rest/v1/{CONTRACTOR_JOBS_TABLE}?id=in.({','.join(need)})&company=eq.{company}"
+                          f"&select=id,client_email", headers=sb_headers(), timeout=8)
+        jobs = {j["id"]: j.get("client_email") for j in (jr.json() if jr.ok else [])}
+    queue, skipped = [], []
+    for inv in rows:
+        to = split(inv.get("sent_to"))[:5] or split(jobs.get(inv.get("job_id")))[:5]
+        if not to:
+            skipped.append(inv["invoice_number"])
+            continue
+        queue.append((inv, to, split(inv.get("sent_cc"))[:10]))
+
+    def send_all(items, who):
+        for inv, to, cc in items:
+            try:
+                _ct_invoice_deliver(inv, who, to, cc)
+            except Exception as e:
+                logger.error("[Invoice resend] %s: %s", inv.get("invoice_number"), e)
+    if queue:
+        _ct_bg(send_all, queue, me)
+    return jsonify({"ok": True, "queued": len(queue), "skipped": skipped,
+                    "paid_skipped": len([i for i in (r.json() if r.ok else []) if i.get("status") == "paid"])})
 
 
 def _ct_link_preview(table, token, num_field, kind, description):

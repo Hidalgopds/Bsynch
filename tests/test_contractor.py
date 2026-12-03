@@ -217,6 +217,30 @@ send("POST", "/api/contractor/jobs/" + ja["id"] + "/finish", "Hana", {"done": Fa
 check("completed folder: reopening takes it out too", not row.get("archived_at"))
 check("completed folder: history keeps track", any("Completed" in (v.get("description") or "") for v in DB["job_visits"] if v.get("job_id") == ja["id"]))
 
+# ── resend several invoices at once (e.g. after connecting Gmail) ──
+_sent = [x for x in DB["contractor_invoices"] if x.get("company") == "hicons" and x.get("sent_to") and x.get("status") != "paid"][:1]
+_new = send("POST", "/api/contractor/jobs", "Hana", {"title": "Resend job", "client_name": "Rae", "client_email": "rae@example.com"}).json["job"]
+send("PATCH", "/api/contractor/jobs/" + _new["id"], "Hana", {"progress_pct": 100})
+[x for x in DB["contractor_jobs"] if x["id"] == _new["id"]][0]["service_price"] = 200
+_unsent = send("POST", "/api/contractor/hicons/invoices", "Hana", {"job_id": _new["id"]}).json["invoice"]["id"]
+_nomail = send("POST", "/api/contractor/jobs", "Hana", {"title": "No mail job", "client_name": "Nomail"}).json["job"]
+send("PATCH", "/api/contractor/jobs/" + _nomail["id"], "Hana", {"progress_pct": 100})
+[x for x in DB["contractor_jobs"] if x["id"] == _nomail["id"]][0]["service_price"] = 100
+_nm = send("POST", "/api/contractor/hicons/invoices", "Hana", {"job_id": _nomail["id"]}).json["invoice"]
+MAIL.clear()
+ids = [x["id"] for x in _sent] + [_unsent, _nm["id"]]
+r = send("POST", "/api/contractor/hicons/invoices/resend", "Hana", {"ids": ids})
+check("resend: sends the selected ones, skips the one with no email", r.json["ok"] and r.json["queued"] == len(ids) - 1 and r.json["skipped"] == [_nm["invoice_number"]])
+check("resend: a sent invoice goes again to the same person", not _sent or any(m["to"] == [_sent[0]["sent_to"]] for m in MAIL))
+check("resend: a never-sent invoice goes to the work order's client email", any(m["to"] == ["rae@example.com"] for m in MAIL)
+      and [x for x in DB["contractor_invoices"] if x["id"] == _unsent][0].get("status") == "sent")
+check("resend: a User without invoicing can't", send("POST", "/api/contractor/hicons/invoices/resend", "Mia", {"ids": ids}).status_code == 403)
+check("resend: other company can't", send("POST", "/api/contractor/hicons/invoices/resend", "Bob", {"ids": ids}).status_code == 403)
+MAIL.clear()
+r = send("POST", "/api/contractor/bsynch/invoices/resend", "Bob", {"ids": ids})
+check("resend: ids of another company are ignored", r.status_code == 403 or (r.json.get("queued") == 0 and not MAIL))
+check("resend: nothing selected", send("POST", "/api/contractor/hicons/invoices/resend", "Hana", {"ids": []}).status_code == 400)
+
 # ── PWA opens on Projects ──
 r = get("/contractor/hicons?source=pwa", "Hana")
 check("app icon opens the Projects screen", r.status_code in (301, 302) and "/contractor/projects" in r.headers.get("Location", ""))
