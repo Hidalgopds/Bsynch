@@ -5,7 +5,7 @@ from harness import *  # noqa: F401,F403
 seed()
 
 check("owner opens the Storefront hub", get("/storefront-hub", "owner@example.com").status_code == 200)
-check("owner's home shows the Storefront tile", get("/api/me/hubs", "owner@example.com").json["preview"] == ["storefront"])
+check("owner's home shows the Storefront tile", "storefront" in get("/api/me/hubs", "owner@example.com").json["preview"])
 check("a Hicons Manager doesn't see it yet", get("/storefront-hub", "Hana").status_code == 302
       and get("/api/me/hubs", "Hana").json["preview"] == [])
 check("anonymous goes to sign in", client().get("/storefront-hub").status_code == 302)

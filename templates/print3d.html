@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Print – BSynch</title>
+<style>
+/* Light colors, fixed. The owner's personal 3D Print hub. */
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#f6f8fb;color:#0f172a;min-height:100vh;display:flex;flex-direction:column}
+header{padding:16px 24px;display:flex;align-items:center;gap:14px;background:#19354d;color:#e2e8f0}
+.logo-badge{width:36px;height:36px;background:linear-gradient(135deg,#0f766e,#4f8ef7);border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;color:#fff}
+.hdr-title{font-size:17px;font-weight:700}
+.hdr-right{margin-left:auto;display:flex;gap:8px}
+.hbtn{padding:6px 12px;border:1px solid rgba(255,255,255,.35);border-radius:7px;color:#e2e8f0;font-size:12px;font-weight:600;text-decoration:none}
+.hbtn:hover{border-color:#5eead4;color:#5eead4}
+main{flex:1;max-width:1100px;width:100%;margin:0 auto;padding:24px 16px 60px;display:grid;grid-template-columns:280px 1fr;gap:18px;align-items:start}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+h1{font-size:22px;margin-bottom:4px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#0f766e;margin:0 0 10px}
+.sub{color:#566275;font-size:13px;line-height:1.5}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.plist{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.pitem{display:block;width:100%;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;cursor:pointer;font:inherit;color:inherit}
+.pitem:hover{border-color:#8fcfc2}
+.pitem.on{border-color:#0f766e;background:#f0fdfa}
+.pitem b{display:block;font-size:14px}
+.pitem small{color:#566275;font-size:12px}
+input[type=text],textarea,select{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;font-size:14px;color:#0f172a;background:#fff}
+textarea{min-height:70px;resize:vertical}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#475569}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{padding:9px 14px;border-radius:9px;border:1px solid #8fcfc2;background:#fff;color:#0f766e;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit}
+.btn.solid{background:#0f766e;border-color:#0f766e;color:#fff}
+.btn:disabled{opacity:.55;cursor:default}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+.file{border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column;text-decoration:none;color:inherit}
+.file:hover{border-color:#0f766e}
+.file .th{height:110px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:34px}
+.file .th img{width:100%;height:100%;object-fit:cover}
+.file .meta{padding:8px 10px;font-size:12px;word-break:break-word}
+.file .meta small{display:block;color:#566275;margin-top:2px}
+.tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:20px;background:#ecfdf5;color:#065f46;margin-left:4px}
+.msg{font-size:13px;min-height:18px;margin-top:8px}
+.msg.err{color:#b91c1c}.msg.ok{color:#15803d}
+.empty{color:#566275;font-size:13px;padding:8px 0}
+.drop{border:2px dashed #cbd5e1;border-radius:12px;padding:14px;text-align:center;font-size:13px;color:#566275;margin-top:10px}
+.drop.over{border-color:#0f766e;background:#f0fdfa}
+footer{text-align:center;padding:16px;font-size:12px;color:#566275}
+</style>
+<script src="/static/nav-arrows.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="logo-badge" aria-hidden="true">B</div><span class="hdr-title">3D Print</span>
+  <div class="hdr-right"><a href="/home" class="hbtn">Home</a><a href="/logout" class="hbtn">Log out</a></div>
+</header>
+<main>
+  <aside>
+    <div class="card">
+      <h2>&#128424;&#65039; Projects</h2>
+      <form id="newForm" class="row" autocomplete="off">
+        <input type="text" id="newName" maxlength="120" placeholder="New project, e.g. Clicker for Tiago" aria-label="New project name">
+        <button class="btn solid" type="submit">Add</button>
+      </form>
+      <div class="plist" id="plist"><p class="empty">Loading&hellip;</p></div>
+    </div>
+  </aside>
+
+  <section id="detail">
+    <div class="card"><h1>Your 3D prints</h1>
+      <p class="sub">Make a project for each thing you want to print. Keep its photos and files together, and make parts to measure with the generators. Only you see this hub.</p></div>
+  </section>
+</main>
+<footer>BSynch &middot; 3D Print &middot; personal</footer>
+
+<script>
+var projects = [], cur = null;
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function api(method, url, body){
+  return fetch(url, {method: method, credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+                     body: body ? JSON.stringify(body) : undefined}).then(function(r){ return r.json(); });
+}
+function size(n){ return n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB'; }
+
+function loadProjects(selectId){
+  api('GET', '/api/print3d/projects').then(function(d){
+    if (!d.ok) { location.replace('/home'); return; }
+    projects = d.projects.filter(function(p){ return !p.archived; });
+    var list = document.getElementById('plist');
+    list.innerHTML = projects.length ? projects.map(function(p){
+      return '<button type="button" class="pitem' + (cur && cur.id === p.id ? ' on' : '') + '" data-id="' + esc(p.id) + '"><b>' + esc(p.name) + '</b><small>' +
+             p.files + (p.files === 1 ? ' file' : ' files') + '</small></button>';
+    }).join('') : '<p class="empty">No projects yet. Add your first one above.</p>';
+    if (selectId) openProject(selectId);
+  });
+}
+document.getElementById('plist').onclick = function(e){ var b = e.target.closest('[data-id]'); if (b) openProject(b.dataset.id); };
+document.getElementById('newForm').onsubmit = function(e){
+  e.preventDefault();
+  var name = document.getElementById('newName').value.trim(); if (!name) return;
+  api('POST', '/api/print3d/projects', {name: name}).then(function(d){
+    if (!d.ok) { alert(d.error || 'Could not create it'); return; }
+    document.getElementById('newName').value = ''; loadProjects(d.project.id);
+  });
+};
+
+function openProject(id){
+  cur = projects.find(function(p){ return p.id === id; }); if (!cur) return;
+  Array.prototype.forEach.call(document.querySelectorAll('.pitem'), function(b){ b.classList.toggle('on', b.dataset.id === id); });
+  var fit = cur.fit || {}, hole = fit.hole || 14.1, cross = fit.cross_w || 1.35;
+  function opts(vals, on){ return vals.map(function(v){ return '<option' + (Math.abs(v - on) < 0.001 ? ' selected' : '') + '>' + v.toFixed(2) + '</option>'; }).join(''); }
+  document.getElementById('detail').innerHTML =
+    '<div class="card"><label>Project<input type="text" id="pName" maxlength="120" value="' + esc(cur.name) + '"></label>' +
+    '<label style="margin-top:10px">Notes (sizes, filament, what worked)<textarea id="pNotes" maxlength="4000">' + esc(cur.notes || '') + '</textarea></label>' +
+    '<div class="row" style="margin-top:10px"><button class="btn" id="pSave">Save</button><button class="btn" id="pArchive">Archive project</button></div>' +
+    '<div class="msg" id="pMsg" role="status"></div></div>' +
+
+    '<div class="card"><h2>&#128190; Photos and files</h2>' +
+    '<p class="sub">Photos (JPG, PNG, WEBP), models (STL, 3MF, OBJ, STEP, SCAD) and PDFs. Up to 25 MB each.</p>' +
+    '<div class="drop" id="drop">Drop files here or <label style="display:inline;color:#0f766e;cursor:pointer;font-size:13px">choose them' +
+    '<input type="file" id="fileIn" multiple accept=".jpg,.jpeg,.png,.webp,.stl,.3mf,.obj,.step,.stp,.scad,.pdf,.txt" hidden></label></div>' +
+    '<div class="msg" id="fMsg" role="status"></div><div class="files" id="files"><p class="empty">Loading&hellip;</p></div></div>' +
+
+    '<div class="card"><h2>&#128433;&#65039; Generator: clicker for MX switches</h2>' +
+    '<p class="sub">For 3-pin MX-style switches (blue clicky, cross stem). Print the fit test first, then pick the hole and cross that fit best and remember them for this project.</p>' +
+    '<div class="grid4" style="margin-top:10px">' +
+    '<label>Buttons<select id="gKeys"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select></label>' +
+    '<label>Switch hole (mm)<select id="gHole">' + opts([13.9, 14.0, 14.1, 14.2, 14.3], hole) + '</select></label>' +
+    '<label>Keycap cross (mm)<select id="gCross">' + opts([1.20, 1.25, 1.30, 1.35, 1.40], cross) + '</select></label>' +
+    '<label style="flex-direction:row;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="gRing" checked> Keyring loop</label></div>' +
+    '<label style="flex-direction:row;align-items:center;gap:6px;font-weight:600;margin-top:10px"><input type="checkbox" id="gSave" checked> Save the file in this project</label>' +
+    '<div class="row" style="margin-top:10px"><button class="btn" data-part="fit_test">Fit test</button><button class="btn solid" data-part="body">Body</button>' +
+    '<button class="btn solid" data-part="keycap">Keycap</button><button class="btn" id="gRemember">Remember this fit</button></div>' +
+    '<div class="msg" id="gMsg" role="status"></div></div>';
+
+  document.getElementById('pSave').onclick = function(){
+    api('PATCH', '/api/print3d/projects/' + cur.id, {name: val('pName'), notes: val('pNotes')}).then(function(d){
+      msg('pMsg', d.ok, d.ok ? 'Saved ✓' : 'Could not save'); if (d.ok) loadProjects();
+    });
+  };
+  document.getElementById('pArchive').onclick = function(){
+    if (!confirm('Archive "' + cur.name + '"? It leaves the list; its files are kept.')) return;
+    api('PATCH', '/api/print3d/projects/' + cur.id, {archived: true}).then(function(){ cur = null; location.reload(); });
+  };
+  document.getElementById('gRemember').onclick = function(){
+    api('PATCH', '/api/print3d/projects/' + cur.id, {fit: {hole: +val('gHole'), cross_w: +val('gCross')}}).then(function(d){
+      msg('gMsg', d.ok, d.ok ? 'This fit is now the default for this project ✓' : 'Could not save'); if (d.ok) cur.fit = d.project.fit;
+    });
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-part]'), function(b){ b.onclick = function(){ generate(b); }; });
+  var inp = document.getElementById('fileIn'), drop = document.getElementById('drop');
+  inp.onchange = function(){ upload(inp.files); inp.value = ''; };
+  drop.ondragover = function(e){ e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = function(){ drop.classList.remove('over'); };
+  drop.ondrop = function(e){ e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); };
+  loadFiles();
+}
+function val(id){ return document.getElementById(id).value; }
+function msg(id, ok, text){ var m = document.getElementById(id); m.className = 'msg ' + (ok ? 'ok' : 'err'); m.textContent = text; }
+
+function loadFiles(){
+  api('GET', '/api/print3d/projects/' + cur.id + '/files').then(function(d){
+    var box = document.getElementById('files'); if (!box) return;
+    box.innerHTML = (d.files || []).length ? d.files.map(function(f){
+      var url = '/api/print3d/files/' + f.id, icon = f.kind === 'model' ? '&#129513;' : '&#128196;';
+      return '<a class="file" href="' + url + (f.kind === 'photo' ? '' : '?download=1') + '"' + (f.kind === 'photo' ? ' target="_blank" rel="noopener"' : '') + '>' +
+        '<div class="th">' + (f.kind === 'photo' ? '<img src="' + url + '" alt="" loading="lazy">' : icon) + '</div>' +
+        '<div class="meta">' + esc(f.filename) + (f.source === 'generated' ? '<span class="tag">Generated</span>' : '') +
+        '<small>' + size(f.size) + ' &middot; ' + new Date(f.created_at).toLocaleDateString() + '</small></div></a>';
+    }).join('') : '<p class="empty">No files yet.</p>';
+  });
+}
+function upload(list){
+  if (!list || !list.length) return;
+  var fd = new FormData(); Array.prototype.forEach.call(list, function(f){ fd.append('files', f); });
+  msg('fMsg', true, 'Uploading ' + list.length + (list.length === 1 ? ' file…' : ' files…'));
+  fetch('/api/print3d/projects/' + cur.id + '/files', {method: 'POST', credentials: 'same-origin', body: fd})
+    .then(function(r){ return r.json(); }).then(function(d){
+      var n = (d.files || []).length;
+      msg('fMsg', !(d.errors || []).length, (n ? n + ' saved ✓ ' : '') + (d.errors || []).join(' · '));
+      loadFiles(); loadProjects();
+    }).catch(function(){ msg('fMsg', false, 'Connection error. Try again.'); });
+}
+function generate(b){
+  var body = {part: b.dataset.part, keys: +val('gKeys'), hole: +val('gHole'), cross_w: +val('gCross'), keyring: document.getElementById('gRing').checked};
+  var save = document.getElementById('gSave').checked;
+  if (save) body.project_id = cur.id;
+  b.disabled = true; msg('gMsg', true, 'Making the file…');
+  fetch('/api/print3d/generate/clicker', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+    .then(function(r){
+      b.disabled = false;
+      if (save || !r.ok) return r.json().then(function(d){
+        msg('gMsg', d.ok, d.ok ? d.file.filename + ' saved in the project ✓ Open it in Bambu Studio.' : (d.error || 'Could not make it'));
+        if (d.ok) { loadFiles(); loadProjects(); }
+      });
+      var name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'part.stl';
+      return r.blob().then(function(blob){
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000); msg('gMsg', true, name + ' downloaded ✓');
+      });
+    }).catch(function(){ b.disabled = false; msg('gMsg', false, 'Connection error. Try again.'); });
+}
+loadProjects();
+</script>
+</body>
+</html>

@@ -12492,8 +12492,12 @@ def saas_my_hubs():
     if co:
         return jsonify({"ok": True, "client": True, "tiles": ["contractor", "settings"], "company": co})
     # Hubs still being built (Storefront) show only to platform operators
-    return jsonify({"ok": True, "client": False, "tiles": None,
-                    "preview": ["storefront"] if _session_user() and _is_platform_operator() else []})
+    preview = []
+    if _session_user() and _is_platform_operator():
+        preview.append("storefront")
+        if _is_platform_owner():
+            preview.append("print3d")  # the owner's personal 3D Print hub
+    return jsonify({"ok": True, "client": False, "tiles": None, "preview": preview})
 
 
 # Left icon bar to jump between the main hubs (static/admin-rail.js). Platform admins only (owner's request, 2026-11-21).
@@ -12505,6 +12509,7 @@ _ADMIN_RAIL = [
     {"key": "contractor", "icon": "&#128295;", "label": "Contractor", "href": "/contractor-hub", "match": ["/contractor"]},
     {"key": "marketing", "icon": "&#128227;", "label": "Marketing", "href": "/hub/marketing", "match": ["/hub/marketing", "/marketing"]},
     {"key": "storefront", "icon": "&#128717;&#65039;", "label": "Storefront", "href": "/hub/storefront", "match": ["/hub/storefront", "/storefront"]},
+    {"key": "print3d", "icon": "&#128424;&#65039;", "label": "3D Print", "href": "/print3d", "match": ["/print3d"], "owner": True},
     {"key": "homelab", "icon": "&#128106;", "label": "Family Hub", "href": "/homelab-hub", "match": ["/homelab", "/games", "/hermaniland"]},
     {"key": "settings", "icon": "&#9881;&#65039;", "label": "Settings", "href": "/settings-hub",
      "match": ["/settings-hub", "/billing", "/platform-settings"]},
@@ -12518,7 +12523,8 @@ def api_admin_rail():
         return jsonify({"ok": False}), 401
     if not _is_platform_operator():
         return jsonify({"ok": False}), 403
-    return jsonify({"ok": True, "items": _ADMIN_RAIL})
+    owner = _is_platform_owner()
+    return jsonify({"ok": True, "items": [i for i in _ADMIN_RAIL if owner or not i.get("owner")]})
 
 
 # ── Settings hub: one "Settings" tile; each person sees only what is theirs to manage ──
@@ -12647,6 +12653,273 @@ def storefront_hub():
     if not (_is_platform_operator() or _demo_viewer_company()):
         return redirect("/home")
     return render_template("storefront-hub.html")
+
+
+# ── 3D Print hub (owner's personal hub, 2026-12-03): projects with photos and files, and generators that
+#    make printable STL files from measurements. Owner account only. Files live in the private Storage
+#    bucket "print3d" (no policies: only the server reads or writes) and are served after the owner check. ──
+PRINT3D_BUCKET = "print3d"
+PRINT3D_MAX_BYTES = 25_000_000
+_P3_KINDS = {"jpg": ("photo", "image/jpeg"), "jpeg": ("photo", "image/jpeg"), "png": ("photo", "image/png"),
+             "webp": ("photo", "image/webp"), "stl": ("model", "model/stl"), "3mf": ("model", "model/3mf"),
+             "obj": ("model", "model/obj"), "step": ("model", "application/step"), "stp": ("model", "application/step"),
+             "scad": ("model", "text/plain"), "pdf": ("doc", "application/pdf"), "txt": ("doc", "text/plain")}
+_P3_ID = re.compile(r"^[0-9a-f-]{36}$")
+
+
+def _p3_guard():
+    if not _session_user():
+        return jsonify({"ok": False, "error": "login_required"}), 401
+    if not _is_platform_owner():
+        return jsonify({"ok": False, "error": "Owner only."}), 403
+    return None
+
+
+def _p3_project(pid):
+    if not _P3_ID.match(pid or ""):
+        return None
+    r = requests.get(f"{sb_url()}/rest/v1/print3d_projects?id=eq.{pid}&select=*&limit=1", headers=sb_headers(), timeout=8)
+    return r.json()[0] if r.ok and r.json() else None
+
+
+def _p3_safe_name(name):
+    name = os.path.basename(str(name or "file")).strip() or "file"
+    return re.sub(r"[^A-Za-z0-9._ -]+", "_", name)[:120]
+
+
+def _p3_save_file(pid, filename, blob, source="upload"):
+    """Store one file in the project; returns the new row or (None, error)."""
+    filename = _p3_safe_name(filename)
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in _P3_KINDS:
+        return None, f"{filename}: file type not allowed (photos, STL, 3MF, OBJ, STEP, SCAD, PDF, TXT)"
+    if not blob or len(blob) > PRINT3D_MAX_BYTES:
+        return None, f"{filename}: empty or larger than 25 MB"
+    kind, mime = _P3_KINDS[ext]
+    path = f"{pid}/{uuid.uuid4().hex}.{ext}"
+    if not _storage_put(path, blob, mime, bucket=PRINT3D_BUCKET):
+        return None, f"{filename}: could not store the file. Try again."
+    row = {"project_id": pid, "filename": filename, "kind": kind, "mime": mime, "size": len(blob),
+           "storage_path": path, "source": source, "uploaded_by": _session_user()}
+    r = requests.post(f"{sb_url()}/rest/v1/print3d_files", json=row,
+                      headers={**sb_headers(), "Prefer": "return=representation"}, timeout=8)
+    if not r.ok:
+        _storage_del([path], bucket=PRINT3D_BUCKET)
+        return None, f"{filename}: could not save it. Try again."
+    requests.patch(f"{sb_url()}/rest/v1/print3d_projects?id=eq.{pid}", json={"updated_at": datetime.utcnow().isoformat() + "Z"},
+                   headers={**sb_headers(), "Prefer": "return=minimal"}, timeout=8)
+    return (r.json() or [row])[0], None
+
+
+@app.route("/print3d")
+def print3d_page():
+    if not _session_user():
+        return redirect("/login?next=/print3d")
+    if not _is_platform_owner():
+        return redirect("/home")
+    return render_template("print3d.html")
+
+
+@app.route("/api/print3d/projects", methods=["GET", "POST"])
+def print3d_projects():
+    err = _p3_guard()
+    if err:
+        return err
+    if request.method == "GET":
+        r = requests.get(f"{sb_url()}/rest/v1/print3d_projects?select=*&order=updated_at.desc", headers=sb_headers(), timeout=8)
+        projects = r.json() if r.ok else []
+        f = requests.get(f"{sb_url()}/rest/v1/print3d_files?select=project_id,kind", headers=sb_headers(), timeout=8)
+        counts = {}
+        for row in (f.json() if f.ok else []):
+            counts[row["project_id"]] = counts.get(row["project_id"], 0) + 1
+        for p in projects:
+            p["files"] = counts.get(p["id"], 0)
+        return jsonify({"ok": True, "projects": projects})
+    data = request.get_json() or {}
+    name = str(data.get("name") or "").strip()[:120]
+    if not name:
+        return jsonify({"ok": False, "error": "Give the project a name."}), 400
+    row = {"owner": _session_user(), "name": name, "notes": str(data.get("notes") or "")[:4000], "fit": {}}
+    r = requests.post(f"{sb_url()}/rest/v1/print3d_projects", json=row,
+                      headers={**sb_headers(), "Prefer": "return=representation"}, timeout=8)
+    if not r.ok:
+        return jsonify({"ok": False, "error": "Could not create the project."}), 502
+    p = (r.json() or [row])[0]
+    _audit("print3d.project_create", p.get("id", ""), {"name": name})
+    return jsonify({"ok": True, "project": p})
+
+
+@app.route("/api/print3d/projects/<pid>", methods=["PATCH"])
+def print3d_project_update(pid):
+    err = _p3_guard()
+    if err:
+        return err
+    if not _p3_project(pid):
+        return jsonify({"ok": False, "error": "Project not found."}), 404
+    data = request.get_json() or {}
+    upd = {"updated_at": datetime.utcnow().isoformat() + "Z"}
+    if "name" in data and str(data["name"]).strip():
+        upd["name"] = str(data["name"]).strip()[:120]
+    if "notes" in data:
+        upd["notes"] = str(data.get("notes") or "")[:4000]
+    if "archived" in data:
+        upd["archived"] = bool(data["archived"])
+    if isinstance(data.get("fit"), dict):
+        upd["fit"] = {k: _p3_num(data["fit"].get(k), lo, hi, None) for k, (lo, hi) in _P3_FIT.items()
+                      if data["fit"].get(k) is not None}
+    r = requests.patch(f"{sb_url()}/rest/v1/print3d_projects?id=eq.{pid}", json=upd,
+                       headers={**sb_headers(), "Prefer": "return=representation"}, timeout=8)
+    return jsonify({"ok": r.ok, "project": (r.json() or [{}])[0] if r.ok else None})
+
+
+@app.route("/api/print3d/projects/<pid>/files", methods=["GET", "POST"])
+def print3d_files(pid):
+    err = _p3_guard()
+    if err:
+        return err
+    if not _p3_project(pid):
+        return jsonify({"ok": False, "error": "Project not found."}), 404
+    if request.method == "GET":
+        r = requests.get(f"{sb_url()}/rest/v1/print3d_files?project_id=eq.{pid}&select=id,filename,kind,mime,size,source,created_at"
+                         f"&order=created_at.desc", headers=sb_headers(), timeout=8)
+        return jsonify({"ok": True, "files": r.json() if r.ok else []})
+    saved, errors = [], []
+    for f in request.files.getlist("files")[:20]:
+        blob = f.read(PRINT3D_MAX_BYTES + 1)
+        row, e = _p3_save_file(pid, f.filename, blob)
+        (errors.append(e) if e else saved.append(row))
+    if saved:
+        _audit("print3d.file_upload", pid, {"count": len(saved)})
+    return jsonify({"ok": bool(saved) or not errors, "files": saved, "errors": errors})
+
+
+@app.route("/api/print3d/files/<fid>", methods=["GET"])
+def print3d_file_get(fid):
+    err = _p3_guard()
+    if err:
+        return err
+    if not _P3_ID.match(fid or ""):
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    r = requests.get(f"{sb_url()}/rest/v1/print3d_files?id=eq.{fid}&select=*&limit=1", headers=sb_headers(), timeout=8)
+    row = r.json()[0] if r.ok and r.json() else None
+    if not row:
+        return jsonify({"ok": False, "error": "Not found."}), 404
+    try:
+        s = requests.get(f"{sb_url()}/storage/v1/object/authenticated/{PRINT3D_BUCKET}/{row['storage_path']}",
+                         headers=_storage_hdr(), timeout=30)
+    except Exception:
+        s = None
+    if s is None or not s.ok:
+        return jsonify({"ok": False, "error": "The file could not be read. Try again."}), 502
+    inline = row["kind"] == "photo" and request.args.get("download") != "1"
+    disp = "inline" if inline else f'attachment; filename="{_p3_safe_name(row["filename"])}"'
+    return Response(s.content, mimetype=row["mime"] if inline else "application/octet-stream",
+                    headers={"Content-Disposition": disp, "Cache-Control": "private, max-age=3600",
+                             "X-Content-Type-Options": "nosniff"})
+
+
+# Generators. Units: mm. MX-style switch standard: plate cutout 14.0, plate 1.5, stem cross 4.0 x ~1.2.
+_P3_FIT = {"hole": (13.8, 14.4), "cross_w": (1.10, 1.50)}
+
+
+def _p3_num(v, lo, hi, default):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return round(min(max(v, lo), hi), 2)
+
+
+def _p3_clicker(part, keys=1, hole=14.1, cross_w=1.35, keyring=True):
+    """Clicker for MX-style 3-pin switches. Returns the solid, already in print orientation."""
+    import manifold3d as m3
+    P = dict(plate=1.5, cav_xy=15.6, cav_z=8.8, floor=1.6, wall=2.4, pitch=19.05, corner=3.0, cross_len=4.15,
+             cross_depth=3.8, post_d=5.6, post_len=5.0, cap=17.6, cap_top=2.4)
+
+    def rbox(x, y, z, r):
+        r = min(r, x / 2 - 0.01, y / 2 - 0.01)
+        sq = m3.CrossSection.square([x - 2 * r, y - 2 * r], center=True)
+        return m3.Manifold.extrude(sq.offset(r, m3.JoinType.Round, circular_segments=48), z)
+
+    def box(x, y, z, cx=0, cy=0, cz=0):
+        return m3.Manifold.cube([x, y, z], center=True).translate([cx, cy, cz + z / 2])
+
+    if part == "keycap":
+        c = rbox(P["cap"], P["cap"], P["cap_top"], 2.5)
+        c = c + m3.Manifold.cylinder(P["post_len"], P["post_d"] / 2, P["post_d"] / 2, 64).translate([0, 0, P["cap_top"]])
+        top, L, D = P["cap_top"] + P["post_len"], P["cross_len"], P["cross_depth"]
+        return c - box(L, cross_w, D + 0.1, 0, 0, top - D) - box(cross_w, L, D + 0.1, 0, 0, top - D)
+    if part == "fit_test":
+        t = rbox(3 * 19.05 + 6, 22, P["plate"], 2)
+        for i, s in enumerate((hole - 0.1, hole, hole + 0.1)):
+            t = t - box(s, s, P["plate"] + 0.2, (i - 1) * 19.05, 0, -0.1)
+        t2 = rbox(3 * 12 + 6, 12, 1.6, 2).translate([0, -20, 0])
+        for i, w in enumerate((cross_w - 0.05, cross_w, cross_w + 0.05)):
+            cx = (i - 1) * 12
+            post = m3.Manifold.cylinder(6.0, 2.8, 2.8, 64).translate([cx, -20, 1.6])
+            t2 = t2 + (post - box(P["cross_len"], w, 3.9, cx, -20, 3.8) - box(w, P["cross_len"], 3.9, cx, -20, 3.8))
+        t = t + t2
+        for i in range(3):  # 1, 2, 3 dots: smaller, as chosen, bigger
+            for k in range(i + 1):
+                t = t + m3.Manifold.cylinder(0.6, 0.8, 0.8, 24).translate([(i - 1) * 19.05 - 2 + k * 2, 9.2, P["plate"]])
+                t = t + m3.Manifold.cylinder(0.6, 0.8, 0.8, 24).translate([(i - 1) * 12 - 2 + k * 2, -25, 1.6])
+        return t
+    w = P["cav_xy"] + 2 * P["wall"] + (keys - 1) * P["pitch"]
+    d = P["cav_xy"] + 2 * P["wall"]
+    b = rbox(w, d, P["floor"] + P["cav_z"] + P["plate"], P["corner"])
+    x0 = -(keys - 1) * P["pitch"] / 2
+    for i in range(keys):
+        cx = x0 + i * P["pitch"]
+        b = b - box(P["cav_xy"], P["cav_xy"], P["cav_z"], cx, 0, P["floor"])
+        b = b - box(hole, hole, P["plate"] + 0.2, cx, 0, P["floor"] + P["cav_z"] - 0.1)
+    if keyring:
+        b = b + (rbox(10, 10, 4, 5).translate([w / 2 + 3, 0, 0])
+                 - m3.Manifold.cylinder(5, 2.2, 2.2, 64).translate([w / 2 + 4, 0, -0.5]))
+    return b
+
+
+def _p3_stl(solid, name="BSynch 3D Print"):
+    """Binary STL bytes of a manifold3d solid."""
+    import struct
+    import numpy as np
+    mesh = solid.to_mesh()
+    v = np.asarray(mesh.vert_properties, dtype=np.float32)[:, :3]
+    f = np.asarray(mesh.tri_verts, dtype=np.int64)
+    tri = v[f]
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    rec = np.zeros(len(f), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+    rec["n"], rec["v"] = n, tri
+    return name.encode()[:80].ljust(80, b" ") + struct.pack("<I", len(f)) + rec.tobytes()
+
+
+@app.route("/api/print3d/generate/clicker", methods=["POST"])
+def print3d_generate_clicker():
+    err = _p3_guard()
+    if err:
+        return err
+    data = request.get_json() or {}
+    part = data.get("part") if data.get("part") in ("body", "keycap", "fit_test") else "body"
+    keys = int(_p3_num(data.get("keys"), 1, 6, 1))
+    hole = _p3_num(data.get("hole"), *_P3_FIT["hole"], 14.1)
+    cross_w = _p3_num(data.get("cross_w"), *_P3_FIT["cross_w"], 1.35)
+    keyring = bool(data.get("keyring", True))
+    try:
+        blob = _p3_stl(_p3_clicker(part, keys, hole, cross_w, keyring))
+    except ImportError:
+        return jsonify({"ok": False, "error": "The 3D engine isn't installed on the server yet."}), 503
+    label = {"body": f"clicker_body_{keys}key{'s' if keys > 1 else ''}", "keycap": "clicker_keycap", "fit_test": "clicker_fit_test"}[part]
+    filename = f"{label}_hole{hole}_cross{cross_w}.stl"
+    pid = str(data.get("project_id") or "")
+    if pid:
+        if not _p3_project(pid):
+            return jsonify({"ok": False, "error": "Project not found."}), 404
+        row, e = _p3_save_file(pid, filename, blob, source="generated")
+        if e:
+            return jsonify({"ok": False, "error": e}), 502
+        return jsonify({"ok": True, "file": row})
+    return Response(blob, mimetype="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 # ── Billing page and Stripe ──
