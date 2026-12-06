@@ -365,8 +365,34 @@ def sb_headers():
 
 @app.route("/")
 def index():
+    """bsynch.com: the sales page for visitors (ads and Google land here), the app for people signed in.
+    A company's own address (<company>.bsynch.com) still opens its sign-in (Settings, 2026-12-06)."""
     from flask import redirect
-    return redirect("/login")
+    if _get_client_co():
+        return redirect("/login")
+    if _session_user():
+        return redirect("/home")
+    return marketing_landing()
+
+
+# Pages search engines may list: the public sales pages on bsynch.com only. Everything else stays
+# "noindex" (the app, invoice and estimate links, every company's own address).
+_INDEXABLE = {"/", "/marketing", "/signup", "/privacy", "/terms"}
+
+
+def _indexable():
+    return request.path in _INDEXABLE and not _get_client_co()
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    if _get_client_co():
+        return Response("", status=404)
+    base = "https://bsynch.com"
+    urls = ["/", "/marketing?lang=en", "/marketing?lang=es", "/signup?lang=en", "/signup?lang=es", "/privacy", "/terms"]
+    body = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "".join(f"  <url><loc>{base}{_html_escape(u)}</loc></url>\n" for u in urls) + "</urlset>\n")
+    return Response(body, mimetype="application/xml", headers={"Cache-Control": "public, max-age=86400"})
 
 @app.route("/login")
 def login_page():
@@ -2932,8 +2958,14 @@ LEGAL_UPDATED = "November 14, 2026"
 
 @app.route("/robots.txt")
 def robots_txt():
-    """BSynch is a private app: ask search engines not to crawl any of it."""
-    return Response("User-agent: *\nDisallow: /\n", mimetype="text/plain", headers={"Cache-Control": "public, max-age=86400"})
+    """Search engines may read only the public sales pages of bsynch.com; the app and every company's own
+    address stay closed."""
+    if _get_client_co():
+        body = "User-agent: *\nDisallow: /\n"
+    else:
+        body = ("User-agent: *\nAllow: /$\nAllow: /marketing\nAllow: /signup\nAllow: /privacy\nAllow: /terms\n"
+                "Allow: /static/img/\nDisallow: /\nSitemap: https://bsynch.com/sitemap.xml\n")
+    return Response(body, mimetype="text/plain", headers={"Cache-Control": "public, max-age=86400"})
 
 
 _ERROR_TEXT = {404: ("Page not found", "The link may be old or mistyped."),
@@ -13293,8 +13325,13 @@ def _security_headers(resp):
     # Camera (photos) and location (field visits) only for BSynch itself; nothing else
     h.setdefault("Permissions-Policy", "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()")
     h.setdefault("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'")
-    # A private app: search engines must never list it, above all the invoice and estimate links
-    h.setdefault("X-Robots-Tag", "noindex, nofollow")
+    # A private app: search engines must never list it, above all the invoice and estimate links.
+    # Only the public sales pages of bsynch.com may be listed (_INDEXABLE).
+    try:
+        public_page = resp.status_code == 200 and _indexable()
+    except Exception:
+        public_page = False
+    h.setdefault("X-Robots-Tag", "index, follow" if public_page else "noindex, nofollow")
     if request.is_secure or request.headers.get("X-Forwarded-Proto", "") == "https":
         h.setdefault("Strict-Transport-Security", "max-age=31536000")
     return resp

@@ -211,6 +211,17 @@ A._ip_hits.clear()
 r = anon.get("/robots.txt")
 check("robots.txt blocks crawlers", r.status_code == 200 and b"Disallow: /" in r.data)
 check("every page says noindex", "noindex" in anon.get("/login").headers.get("X-Robots-Tag", ""))
+# Only the public sales pages of bsynch.com may be listed by search engines (Settings, 2026-12-06)
+check("robots.txt opens only the sales pages", b"Allow: /marketing" in r.data and b"Allow: /signup" in r.data
+      and b"Allow: /login" not in r.data and b"Sitemap:" in r.data)
+for pg in ("/marketing", "/signup", "/terms", "/privacy"):
+    check(f"{pg} may be listed", anon.get(pg).headers.get("X-Robots-Tag") == "index, follow")
+check("bsynch.com/ shows the sales page to visitors", anon.get("/").status_code == 200
+      and anon.get("/").headers.get("X-Robots-Tag") == "index, follow")
+check("bsynch.com/ sends a signed-in person to the app", get("/", "Hana").status_code == 302 and get("/", "Hana").headers["Location"].endswith("/home"))
+check("the app stays unlisted", "noindex" in anon.get("/home").headers.get("X-Robots-Tag", "")
+      and "noindex" in anon.get("/contractor-hub").headers.get("X-Robots-Tag", ""))
+check("sitemap lists the sales pages", b"/marketing?lang=es" in anon.get("/sitemap.xml").data)
 r = anon.get("/no-such-page")
 check("friendly 404 page", r.status_code == 404 and b"Page not found" in r.data and b"Go to BSynch" in r.data)
 r = anon.get("/api/no-such")
