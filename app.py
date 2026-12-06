@@ -12168,6 +12168,9 @@ STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 STRIPE_PRICE_BASE = os.environ.get("STRIPE_PRICE_BASE", "")
 STRIPE_PRICE_SEAT = os.environ.get("STRIPE_PRICE_SEAT", "")
 SAAS_TRIAL_DAYS = int(os.environ.get("SAAS_TRIAL_DAYS", "14"))
+# Owner's decision (2026-12-06): the free trial starts the moment a company signs up, no manual approval.
+# Set SAAS_INSTANT_TRIAL=0 in Render to go back to approving each company in Platform Admin.
+SAAS_INSTANT_TRIAL = os.environ.get("SAAS_INSTANT_TRIAL", "1") == "1"
 SAAS_INCLUDED_SEATS = int(os.environ.get("SAAS_INCLUDED_SEATS", "5"))
 SAAS_BASE_USD = float(os.environ.get("SAAS_BASE_USD", "49"))
 SAAS_SEAT_USD = float(os.environ.get("SAAS_SEAT_USD", "8"))
@@ -12249,7 +12252,8 @@ def saas_signup_page():
     if _get_client_co():
         return redirect("/login")
     return render_template("signup.html", lang=_saas_lang(), trial_days=SAAS_TRIAL_DAYS, base=SAAS_BASE_USD,
-                           seat=SAAS_SEAT_USD, included=SAAS_INCLUDED_SEATS, hubs=SAAS_HUBS, ready=sorted(SAAS_HUBS_READY))
+                           seat=SAAS_SEAT_USD, included=SAAS_INCLUDED_SEATS, hubs=SAAS_HUBS, ready=sorted(SAAS_HUBS_READY),
+                           instant=SAAS_INSTANT_TRIAL)
 
 
 @app.route("/api/public/signup", methods=["POST"])
@@ -12284,17 +12288,24 @@ def saas_signup():
                    }.get(field, ("Ese correo ya tiene cuenta. Inicia sesión.", "That email already has an account. Sign in instead."))
             return jsonify({"ok": False, "error": msg[0] if es else msg[1]}), 409
     slug = _saas_slug_for(company)
-    r = requests.post(f"{_MASTER_URL}/rest/v1/contractor_companies",
-                      json={"slug": slug, "name": company, "status": "pending", "created_by": "signup",
-                            "contact_name": name, "contact_email": email, "contact_phone": phone or None,
-                            "hubs": hubs, "billing_status": "none"},
+    instant = SAAS_INSTANT_TRIAL
+    now = dt.datetime.now(dt.timezone.utc)
+    ends = now + dt.timedelta(days=SAAS_TRIAL_DAYS)
+    co_row = {"slug": slug, "name": company, "status": "pending", "created_by": "signup",
+              "contact_name": name, "contact_email": email, "contact_phone": phone or None,
+              "hubs": hubs, "billing_status": "none"}
+    if instant:
+        co_row.update(status="active", approved_by="self-signup", approved_at=now.isoformat(),
+                      trial_ends_at=ends.isoformat(), billing_status="trial")
+    r = requests.post(f"{_MASTER_URL}/rest/v1/contractor_companies", json=co_row,
                       headers={**_master_hdr(), "Prefer": "return=minimal"}, timeout=8)
     if not r.ok:
         return jsonify({"ok": False, "error": "No pudimos guardar tu solicitud. Intenta de nuevo." if es
                         else "We couldn't save your request. Try again."}), 502
+    pw_hash = hash_password(password)
     u = requests.post(f"{_MASTER_URL}/rest/v1/app_users",
                       json={"name": name, "username": email, "email": email, "phone": phone or None,
-                            "password": hash_password(password), "role": "worker", "approved": False,
+                            "password": pw_hash, "role": "worker", "approved": instant,
                             "contractor_company": slug, "consent_signed": True,
                             "consent_date": dt.datetime.utcnow().isoformat()},
                       headers={**_master_hdr(), "Prefer": "return=minimal"}, timeout=8)
@@ -12305,8 +12316,30 @@ def saas_signup():
     roles = _ct_company_roles(slug)
     roles[name] = "admin"
     _ct_set_config(f"contractor_roles_{slug}", roles)
-    _audit("saas.signup", slug, {"company": company, "contact": name, "hubs": hubs}, actor=name)
+    _audit("saas.signup", slug, {"company": company, "contact": name, "hubs": hubs, "instant": instant}, actor=name)
     base = request.host_url
+    if instant:
+        CONTRACTOR_COMPANIES.reload()
+        _saas_mail(_saas_owner_to(), f"BSynch: new company on a free trial: {company}",
+                   [f"<b>{_html_escape(company)}</b> signed up and its {SAAS_TRIAL_DAYS}-day trial started.",
+                    f"Contact: {_html_escape(name)} ({_html_escape(email)})",
+                    "If it looks like spam, pause it in Platform Admin."],
+                   f"{base}platform", "Open Platform Admin")
+        _saas_mail([email], "Tu cuenta de BSynch está lista" if es else "Your BSynch account is ready",
+                   [f"Hola {_html_escape(name)}," if es else f"Hi {_html_escape(name)},",
+                    (f"<b>{_html_escape(company)}</b> ya está en BSynch. Tu prueba gratis corre hasta el <b>{ends:%d/%m/%Y}</b>, "
+                     f"sin tarjeta.") if es else
+                    (f"<b>{_html_escape(company)}</b> is on BSynch. Your free trial runs until <b>{ends:%B %d, %Y}</b>, "
+                     f"no card needed."),
+                    (f"Entra con tu correo ({_html_escape(email)}) y la contraseña que elegiste. "
+                     f"Si no fuiste tú quien se registró, responde a este correo.") if es else
+                    (f"Sign in with your email ({_html_escape(email)}) and the password you chose. "
+                     f"If you didn't sign up, reply to this email.")],
+                   f"{base}login", "Entrar" if es else "Sign in")
+        _start_session({"name": name, "password": pw_hash})
+        _audit("login.ok", name, {"via": "signup"}, actor=name)
+        return jsonify({"ok": True, "active": True, "name": name, "next": "/contractor-hub",
+                        "trial_ends_at": ends.isoformat()})
     _saas_mail(_saas_owner_to(), f"BSynch: new company waiting for approval: {company}",
                [f"<b>{_html_escape(company)}</b> signed up.", f"Contact: {_html_escape(name)} ({_html_escape(email)})",
                 f"Hubs asked: {_html_escape(', '.join(SAAS_HUBS[h] for h in hubs))}"],

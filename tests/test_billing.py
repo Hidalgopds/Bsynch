@@ -18,6 +18,7 @@ A.CONTRACTOR_COMPANIES.reload()
 anon = client()
 _REAL_FORMS = list(A._PUBLIC_FORMS)
 A._PUBLIC_FORMS[:] = [(p, b, 1000 if b == "f-signup" else lim, w) for p, b, lim, w in _REAL_FORMS]  # many sign-ups below
+A.SAAS_INSTANT_TRIAL = False  # this file checks the manual-approval mode (SAAS_INSTANT_TRIAL=0); instant mode: test_signup_instant.py
 
 
 def co_row(slug):

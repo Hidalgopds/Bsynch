@@ -100,7 +100,7 @@ footer{text-align:center;font-size:12px;color:var(--muted);padding:0 16px 30px}
 <footer><a href="/privacy" data-t="privacy"></a> &middot; <a href="/terms" data-t="terms"></a></footer>
 
 <script>
-var DAYS = {{ trial_days|tojson }}, SEAT = {{ ('%g' % seat)|tojson }}, INCL = {{ included|tojson }};
+var DAYS = {{ trial_days|tojson }}, SEAT = {{ ('%g' % seat)|tojson }}, INCL = {{ included|tojson }}, INSTANT = {{ instant|tojson }};
 var T = {
   en: {h1: 'Run your handyman or service business from one place', lead: 'Quotes your customers accept online, a daily schedule for your techs, photos from the job and invoices that get paid. Built for handyman, remodeling, painting, plumbing, electrical and home services.',
        perMonth: ' /month', inc1: 'Up to ' + INCL + ' people included', inc2: '$' + SEAT + '/month for each extra person',
@@ -123,6 +123,12 @@ var T = {
        fill: 'Completa la empresa, tu nombre, tu correo y una contraseña de 8 caracteres o más.', consentErr: 'Debes aceptar los Términos y la Política de privacidad.',
        sending: 'Enviando…', conn: 'Error de conexión. Intenta de nuevo.', privacy: 'Privacidad', terms: 'Términos'}
 };
+if (INSTANT) {  // the trial starts right away (no manual approval)
+  T.en.howItWorks = 'Sign up and you are in: your ' + DAYS + '-day free trial starts today. Add a card before it ends to keep editing; you can always see and export your data.';
+  T.en.submit = 'Start my free trial'; T.en.doneTitle = 'Your account is ready ✓'; T.en.doneText = 'Opening BSynch…';
+  T.es.howItWorks = 'Te registras y entras de una vez: tu prueba gratis de ' + DAYS + ' días empieza hoy. Agrega una tarjeta antes de que termine para seguir editando; siempre puedes ver y exportar tus datos.';
+  T.es.submit = 'Empezar mi prueba gratis'; T.es.doneTitle = 'Tu cuenta está lista ✓'; T.es.doneText = 'Abriendo BSynch…';
+}
 var lang = {{ lang|tojson }};
 function apply(l){
   lang = l; document.documentElement.lang = l;
@@ -151,6 +157,11 @@ f.onsubmit = function(e){
       if(!d.ok){ msg.className = 'msg err'; msg.textContent = d.error || T[lang].conn; return; }
       f.hidden = true; var dn = document.getElementById('done'); dn.hidden = false;
       try { dn.scrollIntoView({behavior: 'smooth', block: 'center'}); } catch(e) {}
+      if (d.active) {  // signed in already: straight into the app
+        try { localStorage.setItem('bsynchAuth', d.name); localStorage.setItem('bsynchRole', 'worker');
+              localStorage.setItem('mbrName', d.name); } catch(e) {}
+        setTimeout(function(){ location.href = /^\/[^\/\\]/.test(d.next || '') ? d.next : '/home'; }, 900);
+      }
     }).catch(function(){ go.disabled = false; msg.className = 'msg err'; msg.textContent = T[lang].conn; });
 };
 </script>
