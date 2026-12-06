@@ -453,6 +453,10 @@ def contractor_hub():
 def marketing_hub():
     if not _client_can_access_module("marketing"):
         return redirect("/home")
+    if _session_user() and not _is_platform_operator():
+        co = _mkt_my_company()  # a company's Manager or Leader goes straight to its own leads
+        if co:
+            return redirect(f"/marketing/{co}")
     return render_template("marketing-hub.html")
 
 # ── Marketing: public sales landing (EN/ES) ──
@@ -502,29 +506,37 @@ def _mkt_notify(lead):
                    reply_to=reply[0] if reply else None, from_name="BSynch")
 
 
-@app.route("/api/public/marketing/lead", methods=["POST"])
-def api_marketing_lead_create():
-    if _get_client_co():
-        return jsonify({"ok": False, "error": "not found"}), 404
-    body = request.get_json(silent=True) or {}
+def _mkt_validate(body, default_source="landing"):
+    """(lead, None) or (None, error in the visitor's language). Same rules for every way a lead comes in."""
     if not isinstance(body, dict):
-        return jsonify({"ok": False, "error": "bad request"}), 400
+        return None, "bad request"
     lead = {k: _mkt_clean(body.get(k), n) for k, n in _MKT_LIMITS.items()}
     lead["lang"] = body.get("lang") if body.get("lang") in MARKETING_LANGS else "en"
     es = lead["lang"] == "es"
     if not lead["name"]:
-        return jsonify({"ok": False, "error": "Escribe tu nombre." if es else "Please enter your name."}), 400
+        return None, "Escribe tu nombre." if es else "Please enter your name."
     if not lead["email"] and not lead["phone"]:
-        return jsonify({"ok": False, "error": "Déjanos un correo o un teléfono." if es else "Leave an email or a phone number."}), 400
+        return None, "Déjanos un correo o un teléfono." if es else "Leave an email or a phone number."
     if lead["email"] and not _MKT_EMAIL_RE.fullmatch(lead["email"]):
-        return jsonify({"ok": False, "error": "Ese correo no parece válido." if es else "That email doesn't look right."}), 400
+        return None, "Ese correo no parece válido." if es else "That email doesn't look right."
     if lead["phone"] and len(re.sub(r"\D", "", lead["phone"])) < 7:
-        return jsonify({"ok": False, "error": "Ese teléfono no parece válido." if es else "That phone number doesn't look right."}), 400
+        return None, "Ese teléfono no parece válido." if es else "That phone number doesn't look right."
     if lead["crew_size"] not in _MKT_CREW_SIZES:
         lead["crew_size"] = ""
     lead["email"] = lead["email"].lower()
-    lead["source"] = _mkt_clean(body.get("source"), 40) or "landing"
+    lead["source"] = _mkt_clean(body.get("source"), 40) or default_source
     lead["status"] = "new"
+    return lead, None
+
+
+@app.route("/api/public/marketing/lead", methods=["POST"])
+def api_marketing_lead_create():
+    if _get_client_co():
+        return jsonify({"ok": False, "error": "not found"}), 404
+    lead, err = _mkt_validate(request.get_json(silent=True) or {})
+    if err:
+        return jsonify({"ok": False, "error": err}), 400
+    es = lead["lang"] == "es"
     r = requests.post(f"{sb_url()}/rest/v1/{MARKETING_LEADS_TABLE}", json=lead,
                       headers={**sb_headers(), "Prefer": "return=representation"}, timeout=8)
     if not r.ok:
@@ -555,7 +567,8 @@ def api_marketing_leads_list():
     flt = f"&status=eq.{st}" if st in MARKETING_LEAD_STATUSES else ""
     r = requests.get(f"{sb_url()}/rest/v1/{MARKETING_LEADS_TABLE}?select=*&order=created_at.desc&limit=500{flt}",
                      headers=sb_headers(), timeout=8)
-    return jsonify({"ok": r.ok, "leads": r.json() if r.ok else []})
+    # BSynch's own sales leads only: a company's leads (company_slug) never show up here
+    return jsonify({"ok": r.ok, "leads": [x for x in (r.json() if r.ok else []) if not x.get("company_slug")]})
 
 
 @app.route("/api/marketing/leads/<lead_id>", methods=["PATCH"])
@@ -577,6 +590,11 @@ def api_marketing_lead_update(lead_id):
         return jsonify({"ok": False, "error": "nothing to change"}), 400
     patch["updated_at"] = datetime.now(timezone.utc).isoformat()
     patch["updated_by"] = _session_user()
+    cur = requests.get(f"{sb_url()}/rest/v1/{MARKETING_LEADS_TABLE}?id=eq.{lead_id}&select=*&limit=1",
+                       headers=sb_headers(), timeout=8)
+    found = cur.json() if cur.ok else []
+    if not found or found[0].get("company_slug"):
+        return jsonify({"ok": False, "error": "not found"}), 404  # a company's lead is edited from its own screen
     r = requests.patch(f"{sb_url()}/rest/v1/{MARKETING_LEADS_TABLE}?id=eq.{lead_id}", json=patch,
                        headers={**sb_headers(), "Prefer": "return=representation"}, timeout=8)
     rows = r.json() if r.ok else []
@@ -584,6 +602,184 @@ def api_marketing_lead_update(lead_id):
         return jsonify({"ok": False, "error": "not found"}), 404
     _audit("marketing.lead_updated", lead_id, {k: patch[k] for k in ("status",) if k in patch})
     return jsonify({"ok": True, "lead": rows[0]})
+
+
+# ── Marketing for companies (Paso 3, 2026-12-06): each company with the Marketing hub has its own leads ──
+# Rows live in marketing_leads with company_slug = the company (NULL = BSynch's own sales leads), always in the
+# main database. Who sees them: that company's Managers and Leaders (password sign-in), and the platform owner
+# (every visit audited, like Contractor). Plain Users, other companies and platform admins: no.
+MKT_COMPANY_ROLES = ("admin", "lead")
+_MKT_COMPANIES = None
+
+
+def _mkt_companies():
+    """Active companies with the Marketing hub on (Platform Admin), cached a minute like the other hubs."""
+    global _MKT_COMPANIES
+    if _MKT_COMPANIES is None:
+        _MKT_COMPANIES = _CompanyRegistry(hub="marketing", built_in={})
+    return _MKT_COMPANIES
+
+
+def _mkt_company_ok(company):
+    return bool(_COMPANY_SLUG.fullmatch(company or "")) and company in _mkt_companies()
+
+
+def _mkt_access(company):
+    """'member' (its Manager or Leader), 'owner' (platform owner) or '' (no access)."""
+    if not _mkt_company_ok(company):
+        return ""
+    name = _session_user()
+    if not name or session.get("auth", "password") != "password":
+        return ""
+    if _is_platform_owner():
+        return "owner"
+    u = _auth_user_row(name, "contractor_company,approved") or {}
+    if u.get("approved") is False or u.get("contractor_company") != company:
+        return ""
+    return "member" if _ct_company_roles(company).get(name) in MKT_COMPANY_ROLES else ""
+
+
+def _mkt_my_company():
+    """The Marketing company of the person signed in, if they can open its leads."""
+    name = _session_user()
+    if not name:
+        return ""
+    co = (_auth_user_row(name, "contractor_company") or {}).get("contractor_company") or ""
+    return co if _mkt_access(co) == "member" else ""
+
+
+def _mkt_lang():
+    want = (request.args.get("lang") or "").lower()
+    return want if want in MARKETING_LANGS else (request.accept_languages.best_match(MARKETING_LANGS) or "en")
+
+
+def _mkt_company_guard(company):
+    who = _mkt_access(company)
+    if not who:
+        return None, (jsonify({"ok": False, "error": "not allowed"}), 403 if _session_user() else 401)
+    return who, None
+
+
+def _mkt_notify_company(company, lead):
+    """Tell the company's Managers about a new lead from its contact form. Demo companies never send mail."""
+    if (_mkt_companies().info(company) or {}).get("is_demo"):
+        return
+    to = _ct_people_emails(company, managers=True)
+    if not to:
+        return
+    rows = "".join(f"<tr><td style='padding:4px 10px;color:#566275'>{k}</td><td style='padding:4px 10px'>{_html_escape(lead.get(f))}</td></tr>"
+                   for k, f in (("Name", "name"), ("Contact", "email"), ("Phone", "phone"), ("Service", "trade"), ("Message", "message")))
+    _ct_send_email(to, [], f"New lead: {lead.get('name')}",
+                   f"<p>A new customer wrote from your contact form.</p><table style='border-collapse:collapse'>{rows}</table>"
+                   f"<p>See it in BSynch: Marketing, Leads.</p>", reply_to=lead.get("email") or None, from_name="BSynch")
+
+
+@app.route("/marketing/<company>")
+def marketing_company_page(company):
+    if not _session_user():
+        return redirect(f"/login?next=/marketing/{company}")
+    who = _mkt_access(company)
+    if not who:
+        return redirect("/home")
+    return render_template("marketing-company.html", company=company, name=_mkt_companies().get(company, company),
+                           lang=_mkt_lang(), owner=(who == "owner"))
+
+
+@app.route("/api/marketing/<company>/leads", methods=["GET"])
+def api_marketing_company_leads(company):
+    who, err = _mkt_company_guard(company)
+    if err:
+        return err
+    if who == "owner":
+        _audit("marketing.owner_view", company)  # the owner needs no permission, but every visit stays on record
+    st = request.args.get("status", "")
+    flt = f"&status=eq.{st}" if st in MARKETING_LEAD_STATUSES else ""
+    r = requests.get(f"{_MASTER_URL}/rest/v1/{MARKETING_LEADS_TABLE}?company_slug=eq.{company}{flt}"
+                     f"&select=*&order=created_at.desc&limit=500", headers=_master_hdr(), timeout=8)
+    leads = [x for x in (r.json() if r.ok else []) if x.get("company_slug") == company]
+    return jsonify({"ok": r.ok, "leads": leads, "form": f"/marketing/{company}/contact"})
+
+
+@app.route("/api/marketing/<company>/leads", methods=["POST"])
+def api_marketing_company_lead_add(company):
+    """A Manager or Leader types in a lead (a call, a walk-in, a referral)."""
+    who, err = _mkt_company_guard(company)
+    if err:
+        return err
+    lead, msg = _mkt_validate(request.get_json(silent=True) or {}, default_source="manual")
+    if msg:
+        return jsonify({"ok": False, "error": msg}), 400
+    lead.update(company_slug=company, source="manual", updated_by=_session_user())
+    r = requests.post(f"{_MASTER_URL}/rest/v1/{MARKETING_LEADS_TABLE}", json=lead,
+                      headers={**_master_hdr(), "Prefer": "return=representation"}, timeout=8)
+    if not r.ok:
+        logger.error("[Marketing] company lead not saved: %s %s", r.status_code, r.text[:200])
+        return jsonify({"ok": False, "error": "Could not save"}), 502
+    saved = (r.json() or [{}])[0]
+    _audit("marketing.company_lead_created", saved.get("id", ""), {"company": company, "source": "manual"})
+    return jsonify({"ok": True, "lead": saved})
+
+
+@app.route("/api/marketing/<company>/leads/<lead_id>", methods=["PATCH"])
+def api_marketing_company_lead_update(company, lead_id):
+    who, err = _mkt_company_guard(company)
+    if err:
+        return err
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", lead_id):
+        return jsonify({"ok": False, "error": "not found"}), 404
+    body = request.get_json(silent=True) or {}
+    patch = {}
+    if "status" in body:
+        if body["status"] not in MARKETING_LEAD_STATUSES:
+            return jsonify({"ok": False, "error": "bad status"}), 400
+        patch["status"] = body["status"]
+    if "notes" in body:
+        patch["notes"] = _mkt_clean(body["notes"], 2000)
+    if not patch:
+        return jsonify({"ok": False, "error": "nothing to change"}), 400
+    patch["updated_at"] = datetime.now(timezone.utc).isoformat()
+    patch["updated_by"] = _session_user()
+    # id AND company: a lead of another company is "not found", never edited
+    r = requests.patch(f"{_MASTER_URL}/rest/v1/{MARKETING_LEADS_TABLE}?id=eq.{lead_id}&company_slug=eq.{company}", json=patch,
+                       headers={**_master_hdr(), "Prefer": "return=representation"}, timeout=8)
+    rows = [x for x in (r.json() if r.ok else []) if x.get("company_slug") == company]
+    if not rows:
+        return jsonify({"ok": False, "error": "not found"}), 404
+    _audit("marketing.company_lead_updated", lead_id, {"company": company, **{k: patch[k] for k in ("status",) if k in patch}})
+    return jsonify({"ok": True, "lead": rows[0]})
+
+
+# Public contact form a company shares (website, Facebook, WhatsApp). Honeypot + per-IP limit (_PUBLIC_FORMS).
+@app.route("/marketing/<company>/contact")
+def marketing_company_contact(company):
+    if not _mkt_company_ok(company):
+        return "Page not found", 404
+    return render_template("marketing-contact.html", company=company, name=_mkt_companies().get(company, company),
+                           lang=_mkt_lang())
+
+
+@app.route("/api/public/marketing/<company>/lead", methods=["POST"])
+def api_marketing_company_contact(company):
+    if not _mkt_company_ok(company):
+        return jsonify({"ok": False, "error": "not found"}), 404
+    lead, msg = _mkt_validate(request.get_json(silent=True) or {}, default_source="contact_form")
+    if msg:
+        return jsonify({"ok": False, "error": msg}), 400
+    lead.update(company_slug=company, source="contact_form", company="", crew_size="")
+    r = requests.post(f"{_MASTER_URL}/rest/v1/{MARKETING_LEADS_TABLE}", json=lead,
+                      headers={**_master_hdr(), "Prefer": "return=representation"}, timeout=8)
+    if not r.ok:
+        logger.error("[Marketing] contact lead not saved: %s %s", r.status_code, r.text[:200])
+        es = lead["lang"] == "es"
+        return jsonify({"ok": False, "error": "No pudimos enviar tu mensaje. Intenta de nuevo." if es
+                        else "We couldn't send your message. Please try again."}), 502
+    saved = (r.json() or [{}])[0]
+    _audit("marketing.company_lead_created", saved.get("id", ""), {"company": company, "source": "contact_form"}, actor="")
+    if app.config.get("AUDIT_SYNC"):
+        _mkt_notify_company(company, lead)
+    else:
+        _ct_bg(_mkt_notify_company, company, lead)
+    return jsonify({"ok": True})
 
 @app.route("/homelab-hub")
 def homelab_hub():
@@ -3109,7 +3305,7 @@ def _server_error(e):
 _PUBLIC_FORMS = [(r"/api/register", "f-register", 20, 3600), (r"/api/self-register", "f-selfreg", 30, 3600),
                  (r"/api/forgot-password", "f-forgot", 5, 900), (r"/api/reset-password", "f-reset", 10, 900),
                  (r"/api/join/[^/]+/[^/]+", "f-join", 30, 3600), (r"/api/public/estimate/[^/]+/answer", "f-estimate", 20, 3600),
-                 (r"/api/public/marketing/lead", "f-lead", 10, 3600), (r"/api/public/signup", "f-signup", 5, 3600),
+                 (r"/api/public/marketing/(?:[a-z0-9-]+/)?lead", "f-lead", 10, 3600), (r"/api/public/signup", "f-signup", 5, 3600),
                  (r"/api/public/set-password", "f-setpw", 10, 900)]
 
 

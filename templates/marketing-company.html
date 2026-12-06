@@ -1,0 +1,227 @@
+{%- set T = {
+  "en": {
+    "title": "Leads", "home": "Home", "lead_word": "leads",
+    "owner_note": "You are viewing this company as the platform owner. This visit is recorded in the audit log.",
+    "form_h": "Your contact form", "form_p": "Share this link on your website, Facebook, Google profile or WhatsApp. Every message arrives here and your Managers get an email.",
+    "copy_link": "Copy link", "copied": "Copied", "open": "Open",
+    "add_h": "Add a lead", "add_p": "A call, a walk-in, a referral: write it down so it doesn't get lost.",
+    "f_name": "Name", "f_phone": "Phone", "f_email": "Email", "f_service": "Service they need", "f_service_ph": "Paint 2 rooms, fix a leak...",
+    "f_msg": "Notes (optional)", "f_one": "Phone or email, at least one.", "f_save": "Save lead", "f_saving": "Saving...",
+    "show": "Show", "all": "All", "new": "New", "contacted": "Contacted", "won": "Won", "lost": "Lost",
+    "empty": "No leads yet. Share your contact form or add one above.",
+    "notes": "Notes", "saved": "Saved", "err": "Could not save", "conn": "Connection error",
+    "src_contact_form": "Contact form", "src_manual": "Added by hand", "service": "Service",
+    "status_for": "Status for", "notes_for": "Notes for"
+  },
+  "es": {
+    "title": "Leads", "home": "Inicio", "lead_word": "leads",
+    "owner_note": "Estás viendo esta empresa como dueño de la plataforma. Esta visita queda registrada en la auditoría.",
+    "form_h": "Tu formulario de contacto", "form_p": "Comparte este enlace en tu página, Facebook, perfil de Google o WhatsApp. Cada mensaje llega aquí y tus Managers reciben un correo.",
+    "copy_link": "Copiar enlace", "copied": "Copiado", "open": "Abrir",
+    "add_h": "Agregar un lead", "add_p": "Una llamada, alguien que pasó, una recomendación: anótalo para que no se pierda.",
+    "f_name": "Nombre", "f_phone": "Teléfono", "f_email": "Correo", "f_service": "Qué servicio necesita", "f_service_ph": "Pintar 2 cuartos, arreglar una fuga...",
+    "f_msg": "Notas (opcional)", "f_one": "Teléfono o correo, al menos uno.", "f_save": "Guardar lead", "f_saving": "Guardando...",
+    "show": "Ver", "all": "Todos", "new": "Nuevo", "contacted": "Contactado", "won": "Ganado", "lost": "Perdido",
+    "empty": "Todavía no hay leads. Comparte tu formulario de contacto o agrega uno arriba.",
+    "notes": "Notas", "saved": "Guardado", "err": "No se pudo guardar", "conn": "Error de conexión",
+    "src_contact_form": "Formulario de contacto", "src_manual": "Agregado a mano", "service": "Servicio",
+    "status_for": "Estado de", "notes_for": "Notas de"
+  }
+} -%}
+{%- set t = T[lang] -%}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ t.title }} · {{ name }} – BSynch</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e2e8f0;min-height:100vh}
+header{padding:14px 20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #1e2533;flex-wrap:wrap}
+.hdr-title{font-size:17px;font-weight:700}
+.hdr-sub{color:#94a3b8;font-size:14px}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.btn{padding:7px 14px;background:none;border:1px solid #334155;border-radius:8px;color:#cbd5e1;font-size:13px;cursor:pointer;text-decoration:none;font:inherit;font-size:13px}
+.btn:hover{border-color:#1e9484;color:#5eead4}
+.btn-main{background:#0f766e;border-color:#0f766e;color:#fff;font-weight:700}
+.btn-main:hover{background:#115e59;color:#fff}
+.lang a{padding:5px 9px;font-size:12px;font-weight:700;color:#94a3b8;text-decoration:none;border:1px solid #334155}
+.lang a:first-child{border-radius:7px 0 0 7px}.lang a:last-child{border-radius:0 7px 7px 0;border-left:0}
+.lang a[aria-current="true"]{background:#0f766e;color:#fff;border-color:#0f766e}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+.owner{background:#422006;border:1px solid #a16207;color:#fde68a;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px}
+.panel{background:#1a1d27;border:1px solid #2a2d3e;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.panel h2{font-size:16px;margin-bottom:4px}
+.panel p{color:#94a3b8;font-size:13px;line-height:1.5}
+.link-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.link-row code{flex:1 1 260px;background:#0f1117;border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:13px;color:#e2e8f0;overflow-wrap:anywhere}
+details summary{cursor:pointer;font-weight:700;font-size:16px;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:"+ ";color:#5eead4}
+details[open] summary::before{content:"– "}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.fld{display:flex;flex-direction:column;gap:5px}
+.fld.full{grid-column:1/-1}
+.fld label{font-size:13px;color:#cbd5e1;font-weight:600}
+input,select,textarea{background:#0f1117;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 10px;font:inherit;font-size:14px}
+input:focus,select:focus,textarea:focus{outline:2px solid #14b8a6;border-color:#14b8a6}
+.hint{font-size:12px;color:#94a3b8;margin-top:6px}
+.err{color:#fca5a5;font-size:13px;font-weight:600;margin-top:8px}
+.err:empty{display:none}
+.list-hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px}
+.list-hdr h2{font-size:18px}
+.cnt{font-size:13px;color:#94a3b8;font-weight:600}
+.flt{font-size:13px;color:#94a3b8;display:flex;align-items:center;gap:8px}
+.empty{color:#94a3b8;font-size:14px;padding:20px;border:1px dashed #334155;border-radius:12px;text-align:center}
+.lead-card{background:#1a1d27;border:1px solid #2a2d3e;border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.lead-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.lead-name{font-weight:700;font-size:15px}
+.src{font-size:11px;color:#94a3b8;border:1px solid #334155;border-radius:999px;padding:2px 8px}
+.lead-date{margin-left:auto;color:#94a3b8;font-size:12px}
+.lead-meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:13px}
+.lead-meta a{color:#5eead4}
+.lead-msg{margin-top:8px;font-size:13px;color:#cbd5e1;white-space:pre-wrap}
+.lead-act{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;align-items:flex-start}
+.lead-act textarea{flex:1 1 240px;min-height:34px}
+.st-new{border-left:3px solid #f59e0b}.st-contacted{border-left:3px solid #4f8ef7}.st-won{border-left:3px solid #22c55e}.st-lost{border-left:3px solid #64748b}
+.saved{font-size:12px;color:#5eead4;align-self:center}
+@media (max-width:640px){.grid{grid-template-columns:1fr}.lead-date{margin-left:0;width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <span class="hdr-title">Marketing</span>
+  <span class="hdr-sub">{{ name }}</span>
+  <div class="hdr-right">
+    <div class="lang" role="group" aria-label="Language">
+      <a href="?lang=en" lang="en" aria-current="{{ 'true' if lang == 'en' else 'false' }}">EN</a><a href="?lang=es" lang="es" aria-current="{{ 'true' if lang == 'es' else 'false' }}">ES</a>
+    </div>
+    <a href="/home" class="btn">&#8592; {{ t.home }}</a>
+  </div>
+</header>
+
+<main>
+  {% if owner %}<p class="owner" role="note">{{ t.owner_note }}</p>{% endif %}
+
+  <section class="panel" aria-labelledby="formH">
+    <h2 id="formH">{{ t.form_h }}</h2>
+    <p>{{ t.form_p }}</p>
+    <div class="link-row">
+      <code id="formUrl"></code>
+      <button class="btn" type="button" id="copyBtn">{{ t.copy_link }}</button>
+      <a class="btn" id="openBtn" target="_blank" rel="noopener">{{ t.open }} &#8599;</a>
+    </div>
+  </section>
+
+  <details class="panel" id="addBox">
+    <summary>{{ t.add_h }}</summary>
+    <p style="margin-top:6px">{{ t.add_p }}</p>
+    <form id="addForm" novalidate>
+      <div class="grid">
+        <div class="fld"><label for="a_name">{{ t.f_name }}</label><input id="a_name" name="name" maxlength="120" required></div>
+        <div class="fld"><label for="a_phone">{{ t.f_phone }}</label><input id="a_phone" name="phone" type="tel" maxlength="40"></div>
+        <div class="fld"><label for="a_email">{{ t.f_email }}</label><input id="a_email" name="email" type="email" maxlength="160"></div>
+        <div class="fld"><label for="a_trade">{{ t.f_service }}</label><input id="a_trade" name="trade" maxlength="80" placeholder="{{ t.f_service_ph }}"></div>
+        <div class="fld full"><label for="a_msg">{{ t.f_msg }}</label><textarea id="a_msg" name="message" rows="2" maxlength="2000"></textarea></div>
+      </div>
+      <p class="hint">{{ t.f_one }}</p>
+      <p class="err" id="addErr" role="alert"></p>
+      <button class="btn btn-main" type="submit" id="addBtn" style="margin-top:10px">{{ t.f_save }}</button>
+    </form>
+  </details>
+
+  <div class="list-hdr">
+    <h2>{{ t.title }} <span class="cnt" id="cnt"></span></h2>
+    <label class="flt">{{ t.show }}
+      <select id="flt">
+        <option value="">{{ t.all }}</option><option value="new">{{ t.new }}</option><option value="contacted">{{ t.contacted }}</option>
+        <option value="won">{{ t.won }}</option><option value="lost">{{ t.lost }}</option>
+      </select>
+    </label>
+  </div>
+  <p class="empty" id="empty" hidden>{{ t.empty }}</p>
+  <div id="list"></div>
+</main>
+
+<script src="/static/nav-arrows.js"></script>
+<script>
+(function(){
+  var CO = {{ company|tojson }}, LANG = {{ lang|tojson }}, T = {{ t|tojson }};
+  var API = '/api/marketing/' + encodeURIComponent(CO) + '/leads';
+  var STATUSES = ['new','contacted','won','lost'];
+  var formUrl = location.origin + '/marketing/' + encodeURIComponent(CO) + '/contact?lang=' + LANG;
+  document.getElementById('formUrl').textContent = formUrl;
+  document.getElementById('openBtn').href = formUrl;
+  document.getElementById('copyBtn').addEventListener('click', function(){
+    var b = this;
+    (navigator.clipboard ? navigator.clipboard.writeText(formUrl) : Promise.reject()).then(function(){
+      b.textContent = T.copied; setTimeout(function(){ b.textContent = T.copy_link; }, 1500);
+    }).catch(function(){ window.prompt(T.copy_link, formUrl); });
+  });
+
+  function el(tag, cls, text){ var e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
+  function save(id, patch, card, note){
+    fetch(API + '/' + encodeURIComponent(id), {method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(patch)})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        note.textContent = j.ok ? T.saved : (j.error || T.err);
+        if(j.ok && patch.status) card.className = 'lead-card st-' + patch.status;
+        setTimeout(function(){ note.textContent = ''; }, 2000);
+      }).catch(function(){ note.textContent = T.conn; });
+  }
+  function render(list){
+    var box = document.getElementById('list'); box.innerHTML = '';
+    document.getElementById('cnt').textContent = '(' + list.length + ')';
+    document.getElementById('empty').hidden = list.length > 0;
+    list.forEach(function(l){
+      var card = el('article', 'lead-card st-' + (l.status || 'new'));
+      var top = el('div', 'lead-top');
+      top.appendChild(el('span', 'lead-name', l.name));
+      top.appendChild(el('span', 'src', T['src_' + l.source] || l.source || ''));
+      top.appendChild(el('span', 'lead-date', l.created_at ? new Date(l.created_at).toLocaleString(LANG) : ''));
+      card.appendChild(top);
+      var meta = el('div', 'lead-meta');
+      if(l.phone){ var p = el('a', null, l.phone); p.href = 'tel:' + l.phone.replace(/[^\d+]/g, ''); meta.appendChild(p); }
+      if(l.email){ var a = el('a', null, l.email); a.href = 'mailto:' + l.email; meta.appendChild(a); }
+      if(l.trade) meta.appendChild(el('span', null, T.service + ': ' + l.trade));
+      card.appendChild(meta);
+      if(l.message) card.appendChild(el('p', 'lead-msg', l.message));
+      var act = el('div', 'lead-act');
+      var sel = el('select'); sel.setAttribute('aria-label', T.status_for + ' ' + l.name);
+      STATUSES.forEach(function(s){ var o = el('option', null, T[s]); o.value = s; if(s === (l.status || 'new')) o.selected = true; sel.appendChild(o); });
+      var notes = el('textarea'); notes.value = l.notes || ''; notes.placeholder = T.notes; notes.setAttribute('aria-label', T.notes_for + ' ' + l.name);
+      var note = el('span', 'saved');
+      sel.addEventListener('change', function(){ save(l.id, {status: sel.value}, card, note); });
+      notes.addEventListener('change', function(){ save(l.id, {notes: notes.value}, card, note); });
+      act.appendChild(sel); act.appendChild(notes); act.appendChild(note);
+      card.appendChild(act);
+      box.appendChild(card);
+    });
+  }
+  function load(){
+    var st = document.getElementById('flt').value;
+    fetch(API + (st ? '?status=' + st : '')).then(function(r){ return r.json(); })
+      .then(function(j){ if(j && j.ok) render(j.leads || []); }).catch(function(){});
+  }
+  document.getElementById('flt').addEventListener('change', load);
+
+  var f = document.getElementById('addForm'), err = document.getElementById('addErr'), btn = document.getElementById('addBtn');
+  f.addEventListener('submit', function(e){
+    e.preventDefault(); err.textContent = '';
+    var d = {lang: LANG};
+    ['name','phone','email','trade','message'].forEach(function(k){ d[k] = (f.elements[k].value || '').trim(); });
+    if(!d.name){ err.textContent = T.f_name + '?'; f.elements.name.focus(); return; }
+    if(!d.phone && !d.email){ err.textContent = T.f_one; f.elements.phone.focus(); return; }
+    btn.disabled = true; btn.textContent = T.f_saving;
+    fetch(API, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d)})
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if(j.ok){ f.reset(); load(); } else { err.textContent = j.error || T.err; } })
+      .catch(function(){ err.textContent = T.conn; })
+      .then(function(){ btn.disabled = false; btn.textContent = T.f_save; });
+  });
+  load();
+})();
+</script>
+</body>
+</html>

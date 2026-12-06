@@ -147,4 +147,123 @@ check("filter by status", len(flt) == 1 and flt[0]["id"] == lead["id"])
 check("no delete route: leads are never deleted",
       send("DELETE", f"/api/marketing/leads/{lead['id']}", OWNER).status_code == 405 and len(DB["marketing_leads"]) == 12)
 
+# ════════ Marketing for companies: each company sees only its own leads ════════
+DB["contractor_companies"] = [
+    {"slug": "paint-pro", "name": "Paint Pro LLC", "status": "active", "hubs": ["contractor", "marketing"]},
+    {"slug": "fix-it", "name": "Fix It Co", "status": "active", "hubs": ["marketing"]},
+    {"slug": "no-mkt", "name": "No Marketing Inc", "status": "active", "hubs": ["contractor"]},
+    {"slug": "paused-co", "name": "Paused Co", "status": "paused", "hubs": ["marketing"]},
+    {"slug": "demo-mkt", "name": "Demo Mkt", "status": "active", "hubs": ["marketing"], "is_demo": True},
+]
+for nm, co in (("Pia", "paint-pro"), ("Leo", "paint-pro"), ("Uma", "paint-pro"), ("Fred", "fix-it"), ("Nora", "no-mkt"), ("Dee", "demo-mkt")):
+    DB["app_users"].append({"id": str(uuid.uuid4()), "name": nm, "username": nm.lower(), "email": f"{nm.lower()}@example.com",
+                            "role": "worker", "approved": True, "password": A.hash_password(pw(nm.lower())),
+                            "totp_enabled": False, "contractor_company": co})
+A._ct_set_config("contractor_roles_paint-pro", {"Pia": "admin", "Leo": "lead", "Uma": "member"})
+A._ct_set_config("contractor_roles_fix-it", {"Fred": "admin"})
+A._ct_set_config("contractor_roles_no-mkt", {"Nora": "admin"})
+A._ct_set_config("contractor_roles_demo-mkt", {"Dee": "admin"})
+A.CONTRACTOR_COMPANIES.reload()
+A._mkt_companies().reload()
+A._ip_hits.clear()
+MAIL.clear()
+PP, FX = "/api/marketing/paint-pro/leads", "/api/marketing/fix-it/leads"
+
+# public contact form of each company
+check("contact form page opens (EN/ES)", anon.get("/marketing/paint-pro/contact").status_code == 200
+      and "Pide una cotización" in anon.get("/marketing/paint-pro/contact?lang=es").get_data(as_text=True))
+check("contact page shows the company name and the trap field", "Paint Pro LLC" in anon.get("/marketing/paint-pro/contact").get_data(as_text=True)
+      and 'name="website"' in anon.get("/marketing/paint-pro/contact").get_data(as_text=True))
+check("no contact form without the Marketing hub", anon.get("/marketing/no-mkt/contact").status_code == 404
+      and anon.post("/api/public/marketing/no-mkt/lead", json={"name": "X", "phone": "2815550100"}).status_code == 404)
+check("no contact form for a paused company", anon.get("/marketing/paused-co/contact").status_code == 404)
+check("unknown or bad company: 404", anon.get("/marketing/nope/contact").status_code == 404
+      and anon.post("/api/public/marketing/BAD!/lead", json={"name": "X", "phone": "2815550100"}).status_code == 404)
+
+r = anon.post("/api/public/marketing/paint-pro/lead", json={"name": "Carla Home", "phone": "(281) 555-0111",
+                                                           "trade": "Paint 2 rooms", "message": "Katy area", "lang": "es"})
+check("customer sends the contact form", r.status_code == 200 and r.json["ok"])
+pp_lead = next(x for x in DB["marketing_leads"] if x.get("company_slug") == "paint-pro")
+check("lead saved for that company, from the contact form", pp_lead["name"] == "Carla Home" and pp_lead["source"] == "contact_form"
+      and pp_lead["status"] == "new" and pp_lead["lang"] == "es")
+check("company's Managers get the email (not the platform owner)", len(MAIL) == 1 and MAIL[0]["to"] == ["pia@example.com"]
+      and "Carla Home" in MAIL[0]["subject"])
+anon.post("/api/public/marketing/fix-it/lead", json={"name": "Tom Fixit", "email": "tom@example.com"})
+fx_lead = next(x for x in DB["marketing_leads"] if x.get("company_slug") == "fix-it")
+MAIL.clear()
+anon.post("/api/public/marketing/demo-mkt/lead", json={"name": "Demo Lead", "phone": "2815550199"})
+check("demo company: lead saved, no email sent", any(x.get("company_slug") == "demo-mkt" for x in DB["marketing_leads"]) and not MAIL)
+bot = anon.post("/api/public/marketing/paint-pro/lead", json={"name": "Bot", "phone": "2815550100", "website": "spam"})
+check("honeypot on the company form: looks ok, saves nothing", bot.status_code == 200
+      and not any(x["name"] == "Bot" for x in DB["marketing_leads"]))
+check("company form validates like the sales form", anon.post("/api/public/marketing/paint-pro/lead", json={"name": "No contact"}).status_code == 400)
+A._ip_hits.clear()
+
+# TODAY: Settings' plan guard (_saas_scope_guard) only lets client companies open Contractor, so a company's
+# Manager is still refused at the door. Pending for Settings: let /marketing/ and /api/marketing/ through for
+# companies with the Marketing hub (see docs/areas/marketing.md). When that lands, this check flips: update it.
+check("today the plan guard still blocks client companies from Marketing (Settings pending)",
+      get(PP, "pia").status_code == 403 and get(PP, "pia").json.get("error") == "Not part of your plan")
+
+# From here, Marketing's own rules, with the plan guard set aside as if Settings had opened the path.
+_guards = A.app.before_request_funcs[None]
+_plan_guard = A._saas_scope_guard
+_guards.remove(_plan_guard)
+
+# who can see paint-pro's leads
+pl = get(PP, "pia")
+check("Paint Pro Manager sees its leads", pl.status_code == 200 and [x["name"] for x in pl.json["leads"]] == ["Carla Home"])
+check("Paint Pro Leader sees them too", get(PP, "leo").status_code == 200)
+check("Paint Pro plain User can't", get(PP, "uma").status_code == 403)
+check("Fix It Manager can't see Paint Pro's leads", get(PP, "fred").status_code == 403)
+check("Fix It sees only its own", [x["name"] for x in get(FX, "fred").json["leads"]] == ["Tom Fixit"])
+check("a company without the Marketing hub can't open it", get("/api/marketing/no-mkt/leads", "nora").status_code == 403)
+check("Contractor people of other companies can't", get(PP, "Hana").status_code == 403 and get(PP, "Bob").status_code == 403)
+check("anonymous can't", anon.get(PP).status_code == 401)
+check("company leads never show in BSynch's own sales list",
+      not any(x.get("company_slug") for x in get("/api/marketing/leads", OWNER).json["leads"]))
+
+# changing a lead: only its own company, never across companies
+u = send("PATCH", f"{PP}/{pp_lead['id']}", "leo", {"status": "contacted", "notes": "Called, visit Friday"})
+check("Leader updates status and notes", u.status_code == 200 and u.json["lead"]["status"] == "contacted"
+      and u.json["lead"]["notes"] == "Called, visit Friday")
+check("update audited with the company", any(a["action"] == "marketing.company_lead_updated" and a["detail"].get("company") == "paint-pro"
+                                             for a in DB["audit_log"]))
+check("Fix It can't edit a Paint Pro lead through its own address",
+      send("PATCH", f"{FX}/{pp_lead['id']}", "fred", {"status": "lost"}).status_code == 404 and pp_lead["status"] == "contacted")
+check("Fix It can't edit it through Paint Pro's address", send("PATCH", f"{PP}/{pp_lead['id']}", "fred", {"status": "lost"}).status_code == 403)
+check("the sales-leads route can't touch a company lead",
+      send("PATCH", f"/api/marketing/leads/{pp_lead['id']}", OWNER, {"status": "lost"}).status_code == 404 and pp_lead["status"] == "contacted")
+check("plain User can't edit", send("PATCH", f"{PP}/{pp_lead['id']}", "uma", {"status": "won"}).status_code == 403)
+check("bad status refused", send("PATCH", f"{PP}/{pp_lead['id']}", "pia", {"status": "deleted"}).status_code == 400)
+check("no delete route for company leads", send("DELETE", f"{PP}/{pp_lead['id']}", "pia").status_code == 405)
+
+# adding a lead by hand
+a = send("POST", PP, "pia", {"name": "Walk-in Joe", "phone": "2815550123", "trade": "Fence repair"})
+check("Manager adds a lead by hand", a.status_code == 200 and a.json["lead"]["company_slug"] == "paint-pro"
+      and a.json["lead"]["source"] == "manual")
+check("can't add into another company", send("POST", FX, "pia", {"name": "Sneaky", "phone": "2815550123"}).status_code == 403
+      and not any(x["name"] == "Sneaky" for x in DB["marketing_leads"]))
+check("company_slug in the body is ignored", send("POST", PP, "pia", {"name": "Trick", "phone": "2815550124",
+                                                                     "company_slug": "fix-it"}).json["lead"]["company_slug"] == "paint-pro")
+check("manual add validated", send("POST", PP, "pia", {"name": "No contact"}).status_code == 400)
+check("filter by status", [x["name"] for x in get(PP + "?status=contacted", "pia").json["leads"]] == ["Carla Home"])
+
+# the platform owner: can open any company's leads, and every visit is recorded
+n_before = sum(1 for x in DB["audit_log"] if x["action"] == "marketing.owner_view")
+check("owner sees Paint Pro's leads", get(PP, OWNER).status_code == 200)
+check("owner's visit is audited", sum(1 for x in DB["audit_log"] if x["action"] == "marketing.owner_view") == n_before + 1)
+
+# screens
+check("company screen opens for its Manager", get("/marketing/paint-pro", "pia").status_code == 200
+      and "Paint Pro LLC" in get("/marketing/paint-pro", "pia").get_data(as_text=True))
+check("company screen: other company is sent home", get("/marketing/paint-pro", "fred").status_code == 302)
+check("company screen: anonymous goes to sign in", "/login" in anon.get("/marketing/paint-pro").headers.get("Location", ""))
+hub = get("/marketing-hub", "pia")
+check("/marketing-hub sends a company Manager to its own leads", hub.status_code == 302
+      and hub.headers.get("Location", "").endswith("/marketing/paint-pro"))
+check("owner screen shows the platform note", "platform owner" in get("/marketing/paint-pro", OWNER).get_data(as_text=True))
+check("company screen in Spanish", "Tu formulario de contacto" in get("/marketing/paint-pro?lang=es", "pia").get_data(as_text=True))
+
+_guards.append(_plan_guard)  # put Settings' guard back
 done("marketing")
