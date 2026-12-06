@@ -12704,6 +12704,65 @@ def storefront_hub():
     return render_template("storefront-hub.html")
 
 
+# ── Guided start for new companies (Settings, owner's request 2026-12-06) ──
+# A new company opens empty. Its Manager sees a "first steps" card in Contractor until every step is done
+# or they hide it. Each step is checked against the company's real data, so it ticks itself.
+_ONBOARD_STEPS = [
+    ("profile", lambda c: f"/contractor/{c}/settings"),
+    ("client", lambda c: f"/contractor/{c}/contacts"),
+    ("estimate", lambda c: f"/contractor/{c}/estimates"),
+    ("job", lambda c: f"/contractor/workorders?company={c}"),
+    ("invoice", lambda c: f"/contractor/{c}/invoicing"),
+    ("team", lambda c: f"/contractor/{c}/admin"),
+]
+
+
+def _onboard_has(table, query):
+    r = requests.get(f"{sb_url()}/rest/v1/{table}?{query}&select=id&limit=2", headers=sb_headers(), timeout=6)
+    return len(r.json()) if r.ok and isinstance(r.json(), list) else 0
+
+
+def _onboard_steps(company):
+    q = requests.utils.quote(company)
+    p = _ct_profile(company)
+    done = {
+        "profile": bool(p.get("logo") or (p.get("phone") and p.get("address"))),
+        "client": _onboard_has("contractor_contacts", f"company=eq.{q}&kind=eq.client") > 0,
+        "estimate": _onboard_has("contractor_estimates", f"company=eq.{q}") > 0,
+        "job": _onboard_has("contractor_jobs", f"company=eq.{q}") > 0,
+        "invoice": _onboard_has("contractor_invoices", f"company=eq.{q}") > 0,
+        "team": _onboard_has("app_users", f"contractor_company=eq.{q}") > 1,
+    }
+    return [{"key": k, "done": done[k], "href": href(company)} for k, href in _ONBOARD_STEPS]
+
+
+@app.route("/api/contractor/<company>/onboarding", methods=["GET", "POST"])
+def api_onboarding(company):
+    """GET: the first-steps card for this company's Manager. POST {"hide": true}: hide it for good."""
+    me = _contractor_caller()
+    if not me["name"]:
+        return jsonify({"ok": False}), 401
+    if company not in CONTRACTOR_COMPANIES or not _ct_is_own_manager(me, company):
+        return jsonify({"ok": True, "show": False})
+    info = CONTRACTOR_COMPANIES.info(company)
+    if company in _CompanyRegistry.BUILT_IN or info.get("is_demo"):
+        return jsonify({"ok": True, "show": False})
+    key = f"onboarding_{company}"
+    state = _ct_config(key, {}) or {}
+    if request.method == "POST":
+        if (request.get_json() or {}).get("hide"):
+            _ct_set_config(key, {**state, "hidden": True, "by": me["name"]})
+            _audit("company.onboarding_hidden", company)
+        return jsonify({"ok": True, "show": False})
+    if state.get("hidden"):
+        return jsonify({"ok": True, "show": False})
+    steps = _onboard_steps(company)
+    n = sum(1 for s in steps if s["done"])
+    left = _saas_trial_left(info)
+    return jsonify({"ok": True, "show": n < len(steps), "steps": steps, "done": n, "total": len(steps),
+                    "trial_days_left": max(0, -(-int(left.total_seconds()) // 86400)) if left else None})
+
+
 # ── 3D Print hub (owner's personal hub, 2026-12-03): projects with photos and files, and generators that
 #    make printable STL files from measurements. Owner account only. Files live in the private Storage
 #    bucket "print3d" (no policies: only the server reads or writes) and are served after the owner check. ──

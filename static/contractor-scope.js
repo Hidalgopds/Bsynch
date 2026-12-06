@@ -317,6 +317,11 @@
     }
     loadBrand();
     loadHubNav();
+    // First-steps card for a new company's Manager (Settings; the server decides who sees it)
+    if (company && !window.CT_SKIP_AGREEMENT && !document.querySelector('script[src="/static/onboarding.js"]')) {
+      var ob = document.createElement('script'); ob.src = '/static/onboarding.js';
+      document.head.appendChild(ob);
+    }
     if (!company) return;
     var title = document.querySelector('.hdr-title');
     if (title && !document.body.hasAttribute('data-ct-hub')) {
