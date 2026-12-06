@@ -86,4 +86,9 @@ check("hub bar: loaded by the shared arrows and by Contractor screens",
 check("the B logo goes to Home (shared screens and Contractor)",
       "bsLogoHome" in open("static/nav-arrows.js").read() and "location.href = '/home'" in open("static/contractor-scope.js").read())
 
+import os
+check("the real BSynch mark replaces the provisional B (shared screens and Contractor)",
+      os.path.exists("static/img/bsynch-mark.png") and "bsMark" in open("static/nav-arrows.js").read()
+      and "bsynch-mark.png" in open("static/contractor-scope.js").read())
+
 done("platform")

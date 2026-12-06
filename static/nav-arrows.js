@@ -53,6 +53,21 @@
     else bar.insertBefore(nav, bar.firstChild);
   }
 
+  // The real BSynch mark replaces the provisional "B" square (owner's request, 2026-12-06)
+  function bsMark(el) {
+    if (!el || el.dataset.mark || el.textContent.trim() !== 'B' || el.querySelector('img')) return;
+    el.dataset.mark = '1';
+    el.textContent = '';
+    el.style.background = '#fff';
+    el.style.padding = '2px';
+    el.style.overflow = 'hidden';
+    var img = document.createElement('img');
+    img.src = '/static/img/bsynch-mark.png'; img.alt = 'BSynch';
+    img.style.width = '100%'; img.style.height = '100%'; img.style.objectFit = 'contain'; img.style.display = 'block';
+    el.appendChild(img);
+  }
+  window.bsMark = bsMark;
+
   // The "B" logo in the top bar goes to the start screen (owner's request, 2026-11-22)
   function logoHome() {
     var logos = document.querySelectorAll('header .logo-badge, header .logo, #bsynch-status-bar .logo-badge, ' +
@@ -63,6 +78,7 @@
       if (d.children.length === 0 && d.textContent.trim() === 'B') logos.push(d);
     });
     logos.forEach(function (el) {
+      bsMark(el);
       if (el.closest('a') || el.dataset.home) return;
       el.dataset.home = '1';
       el.style.cursor = 'pointer';

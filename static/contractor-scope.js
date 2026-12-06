@@ -174,6 +174,14 @@
     var badge = header.querySelector('.logo-badge');
     if (badge) badge.insertAdjacentElement('afterend', nav); else header.insertBefore(nav, header.firstChild);
     // The "B" logo goes to the start screen (Settings, 2026-11-22)
+    if (badge && badge.textContent.trim() === 'B' && !badge.querySelector('img')) {
+      // The real BSynch mark instead of the provisional "B" (a company's own logo still replaces it in loadBrand)
+      badge.textContent = ''; badge.style.background = '#fff'; badge.style.padding = '2px'; badge.style.overflow = 'hidden';
+      var mk = document.createElement('img');
+      mk.src = '/static/img/bsynch-mark.png'; mk.alt = 'BSynch';
+      mk.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block';
+      badge.appendChild(mk);
+    }
     if (badge && !badge.closest('a')) {
       badge.style.cursor = 'pointer'; badge.title = 'Home';
       badge.setAttribute('role', 'link'); badge.setAttribute('tabindex', '0'); badge.setAttribute('aria-label', 'Home');
