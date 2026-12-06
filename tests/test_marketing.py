@@ -26,19 +26,48 @@ check("cache varies by language", "Accept-Language" in anon.get("/marketing").he
 check("both languages linked", 'href="/marketing?lang=en"' in html and 'href="/marketing?lang=es"' in html)
 check("sign-in link", 'href="/login"' in html)
 check("terms and privacy linked", 'href="/terms"' in html and 'href="/privacy"' in html)
-check("demo buttons go to the form", 'href="#demo"' in html and 'id="leadForm"' in html)
+check("demo link still goes to the form", 'href="#demo"' in html and 'id="leadForm"' in html)
 check("form has the hidden trap field", 'name="website"' in html)
+
+# ── main button: start the free trial at /signup, in the same language ──
+check("main button 'Start free' goes to /signup (EN)",
+      'href="/signup?lang=en" data-cta="signup-hero">Start free<' in html)
+check("main button 'Empieza gratis' goes to /signup (ES)",
+      'href="/signup?lang=es" data-cta="signup-hero">Empieza gratis<' in es)
+check("pricing and closing buttons go to /signup too",
+      'data-cta="signup-pricing"' in html and 'data-cta="signup-final"' in html and 'data-cta="demo-hero"' not in html)
+check("no demo needed before the trial", "after your demo" not in html and "después de tu demostración" not in es)
+
+# ── price (owner, 2026-12-06): $49/month, 5 people included, $8 each extra, 14 days free, no card ──
+check("EN price: $49, 5 people, $8 extra", "$49" in html and "5 people included" in html and "$8/month for each extra person" in html)
+check("EN trial: 14 days, no card, starts at sign-up",
+      "14 days free, no credit card. Starts the moment you sign up." in html)
+check("ES price: $49, 5 personas, $8 extra", "$49" in es and "5 personas incluidas" in es and "$8/mes por cada persona extra" in es)
+check("ES trial: 14 días, sin tarjeta, al registrarse",
+      "14 días gratis, sin tarjeta. Empieza al momento de registrarte." in es)
+check("no other prices (old $149 gone)", set(re.findall(r"\$\d+", html)) == {"$49", "$8"}
+      and set(re.findall(r"\$\d+", es)) == {"$49", "$8"})
+
+# the page reads the same settings as /signup and billing: change them and the page follows
+import app as A  # noqa: E402
+_old = (A.SAAS_BASE_USD, A.SAAS_SEAT_USD, A.SAAS_INCLUDED_SEATS)
+A.SAAS_BASE_USD, A.SAAS_SEAT_USD, A.SAAS_INCLUDED_SEATS = 149.0, 10.0, 8
+moved = anon.get("/marketing?lang=en").get_data(as_text=True)
+A.SAAS_BASE_USD, A.SAAS_SEAT_USD, A.SAAS_INCLUDED_SEATS = _old
+check("price follows the Render settings", "$149" in moved and "8 people included" in moved and "$10/month" in moved
+      and "$49" not in moved)
+
+# ── bsynch.com opens the landing for visitors, with the new price ──
+home = anon.get("/?lang=en")
+hb = home.get_data(as_text=True)
+check("bsynch.com shows the landing to visitors", home.status_code == 200 and "Start free" in hb and "$49" in hb and "$149" not in hb)
 
 # ── nothing sensitive in a public page ──
 low = html.lower()
 check("no Supabase details", "supabase" not in low and "service_role" not in low)
-check("price set by the owner: $149/month, 14-day trial", "$149" in html and "14-day free trial" in html)
-check("same price in Spanish", "$149" in es and "14 días gratis" in es and "/ mes por empresa" in es)
-check("no other prices", set(re.findall(r"\$\d+", html)) == {"$149"} and set(re.findall(r"\$\d+", es)) == {"$149"})
 check("security headers still on", r.headers.get("X-Content-Type-Options") == "nosniff")
 
 # ── leads: the public form ──
-import app as A  # noqa: E402
 URL = "/api/public/marketing/lead"
 
 

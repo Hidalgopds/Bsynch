@@ -1,3 +1,9 @@
+{#- Price: from the same Render settings as /signup and billing (SAAS_BASE_USD, SAAS_SEAT_USD,
+    SAAS_INCLUDED_SEATS, SAAS_TRIAL_DAYS). Never type a price here. -#}
+{%- set B = "$" ~ price.base -%}
+{%- set S = "$" ~ price.seat -%}
+{%- set N = price.included|string -%}
+{%- set D = price.days|string -%}
 {%- set T = {
   "en": {
     "title": "BSynch: run your contracting business from one app",
@@ -6,8 +12,8 @@
     "hero_tag": "Built for contractors and field crews",
     "hero_h": "Your jobs, your crews and your invoices. All in one place.",
     "hero_p": "BSynch replaces the paper, the group chats and the spreadsheets. Your office sees what happens on site in real time, and your crews only need a phone.",
-    "cta_demo": "Request a demo", "cta_signin": "I already have an account",
-    "hero_note": "$149 a month per company, 14-day free trial. English and Spanish, works on any phone.",
+    "cta_start": "Start free", "cta_demo": "Request a demo", "cta_signin": "I already have an account",
+    "hero_note": B ~ " a month with " ~ N ~ " people included. " ~ D ~ " days free, no credit card.",
     "feat_h": "Everything a contracting company needs",
     "feat_p": "From the first estimate to the last invoice, without switching tools.",
     "f": [
@@ -20,7 +26,7 @@
     ],
     "how_h": "How it works",
     "how": [
-      ["Set up your company", "We create your company space with your logo and your own web address."],
+      ["Sign up", "Enter your company name and email. Your free trial starts right away, no credit card."],
       ["Add your team", "Office staff get a login. Crews get a PIN, nothing to install."],
       ["Work from day one", "Create your first work order and watch it move from estimate to invoice."]
     ],
@@ -32,24 +38,25 @@
       "Encrypted connections (HTTPS) on every page."
     ],
     "price_h": "Pricing",
-    "price_p": "One simple price for your whole company. No per-user fees.",
+    "price_p": "One simple price for your company. You only pay more if your team grows.",
     "price_plan": "BSynch for your company",
-    "price_amount": "$149", "price_per": "/ month per company",
-    "price_trial": "14-day free trial after your demo",
+    "price_amount": B, "price_per": "/ month per company",
+    "price_seats": N ~ " people included · " ~ S ~ "/month for each extra person",
+    "price_trial": D ~ " days free, no credit card. Starts the moment you sign up.",
     "price_inc": [
       "Every feature on this page",
-      "All your office staff and crews, no per-user fees",
+      "Office staff and crews count as people: everyone with access",
+      "Guided first steps when you sign up",
       "English and Spanish for every user",
-      "Your own web address and logo",
-      "Help setting up your company"
+      "Your own web address and logo"
     ],
     "price_fine": "Prices in USD. Cancel any time.",
-    "price_cta": "Start with a free demo",
+    "price_cta": "Start free",
     "final_h": "Ready to leave the paper behind?",
-    "final_p": "Tell us about your company and we will show you BSynch with your own jobs.",
+    "final_p": "Create your company in minutes. " ~ D ~ " days free, no credit card.",
     "mail_subject": "BSynch demo request",
-    "form_h": "Request a demo",
-    "form_p": "Leave your details and we will contact you within one business day.",
+    "form_h": "Prefer to talk first?",
+    "form_p": "Leave your details and we will show you BSynch. We reply within one business day.",
     "fl_name": "Your name", "fl_company": "Company", "fl_email": "Email", "fl_phone": "Phone",
     "fl_trade": "What kind of work do you do?", "fl_trade_ph": "Roofing, framing, electrical...",
     "fl_crew": "How many people in the field?", "fl_crew_any": "Choose one",
@@ -68,8 +75,8 @@
     "hero_tag": "Hecho para contratistas y cuadrillas de campo",
     "hero_h": "Tus trabajos, tus cuadrillas y tus facturas. Todo en un solo lugar.",
     "hero_p": "BSynch reemplaza el papel, los grupos de chat y las hojas de Excel. Tu oficina ve lo que pasa en la obra al momento, y tus cuadrillas solo necesitan un teléfono.",
-    "cta_demo": "Pide una demostración", "cta_signin": "Ya tengo cuenta",
-    "hero_note": "$149 al mes por empresa, 14 días gratis. En inglés y español, funciona en cualquier teléfono.",
+    "cta_start": "Empieza gratis", "cta_demo": "Pide una demostración", "cta_signin": "Ya tengo cuenta",
+    "hero_note": B ~ " al mes con " ~ N ~ " personas incluidas. " ~ D ~ " días gratis, sin tarjeta.",
     "feat_h": "Todo lo que necesita una empresa contratista",
     "feat_p": "Desde el primer estimado hasta la última factura, sin cambiar de herramienta.",
     "f": [
@@ -82,7 +89,7 @@
     ],
     "how_h": "Cómo funciona",
     "how": [
-      ["Creamos tu empresa", "Preparamos el espacio de tu empresa con tu logo y tu propia dirección web."],
+      ["Regístrate", "Escribe el nombre de tu empresa y tu correo. La prueba gratis empieza al momento, sin tarjeta."],
       ["Agregas a tu equipo", "La oficina entra con usuario y contraseña. Las cuadrillas con un PIN, sin instalar nada."],
       ["Trabajas desde el primer día", "Crea tu primera orden de trabajo y mírala pasar de estimado a factura."]
     ],
@@ -94,24 +101,25 @@
       "Conexiones cifradas (HTTPS) en cada página."
     ],
     "price_h": "Precios",
-    "price_p": "Un solo precio sencillo para toda tu empresa. Sin cobro por usuario.",
+    "price_p": "Un solo precio sencillo para tu empresa. Solo pagas más si tu equipo crece.",
     "price_plan": "BSynch para tu empresa",
-    "price_amount": "$149", "price_per": "/ mes por empresa",
-    "price_trial": "14 días gratis después de tu demostración",
+    "price_amount": B, "price_per": "/ mes por empresa",
+    "price_seats": N ~ " personas incluidas · " ~ S ~ "/mes por cada persona extra",
+    "price_trial": D ~ " días gratis, sin tarjeta. Empieza al momento de registrarte.",
     "price_inc": [
       "Todas las funciones de esta página",
-      "Toda tu oficina y tus cuadrillas, sin cobro por usuario",
+      "Cuentan oficina y cuadrillas: todos los que tienen acceso",
+      "Primeros pasos guiados al registrarte",
       "Inglés y español para cada usuario",
-      "Tu propia dirección web y tu logo",
-      "Te ayudamos a configurar tu empresa"
+      "Tu propia dirección web y tu logo"
     ],
     "price_fine": "Precios en dólares (USD). Cancela cuando quieras.",
-    "price_cta": "Empieza con una demostración gratis",
+    "price_cta": "Empieza gratis",
     "final_h": "¿Listo para dejar el papel?",
-    "final_p": "Cuéntanos de tu empresa y te mostramos BSynch con tus propios trabajos.",
+    "final_p": "Crea tu empresa en minutos. " ~ D ~ " días gratis, sin tarjeta.",
     "mail_subject": "Solicitud de demostración BSynch",
-    "form_h": "Pide una demostración",
-    "form_p": "Déjanos tus datos y te contactamos en menos de un día hábil.",
+    "form_h": "¿Prefieres hablar primero?",
+    "form_p": "Déjanos tus datos y te mostramos BSynch. Respondemos en menos de un día hábil.",
     "fl_name": "Tu nombre", "fl_company": "Empresa", "fl_email": "Correo", "fl_phone": "Teléfono",
     "fl_trade": "¿Qué tipo de trabajo hacen?", "fl_trade_ph": "Techos, framing, electricidad...",
     "fl_crew": "¿Cuántas personas en campo?", "fl_crew_any": "Elige una",
@@ -207,6 +215,9 @@ h2{font-size:clamp(24px,3.4vw,34px);letter-spacing:-.01em}
 .inc{list-style:none;margin:16px 0 22px}
 .inc li{position:relative;padding:5px 0 5px 28px;font-size:15px}
 .inc li::before{content:"";position:absolute;left:4px;top:11px;width:12px;height:7px;border-left:3px solid var(--teal);border-bottom:3px solid var(--teal);transform:rotate(-45deg)}
+.seats{font-size:15px;font-weight:600;color:var(--ink);margin-top:8px}
+.alt-cta{margin-top:16px}
+.final .alt-cta a{color:#99f6e4;font-weight:600}
 .price .fine{color:var(--gray);font-size:13px;margin-top:12px}
 
 .final{text-align:center;background:var(--ink);color:#fff}
@@ -267,7 +278,7 @@ footer{border-top:1px solid var(--line);padding:24px 0;font-size:13px;color:var(
       <h1>{{ t.hero_h }}</h1>
       <p class="lead">{{ t.hero_p }}</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="#demo" data-cta="demo-hero">{{ t.cta_demo }}</a>
+        <a class="btn btn-primary" href="/signup?lang={{ lang }}" data-cta="signup-hero">{{ t.cta_start }}</a>
         <a class="btn btn-ghost" href="/login">{{ t.cta_signin }}</a>
       </div>
       <p class="note">{{ t.hero_note }}</p>
@@ -311,11 +322,12 @@ footer{border-top:1px solid var(--line);padding:24px 0;font-size:13px;color:var(
       <div class="price">
         <h3 class="plan">{{ t.price_plan }}</h3>
         <p class="amount"><span class="num">{{ t.price_amount }}</span> <span class="per">{{ t.price_per }}</span></p>
+        <p class="seats">{{ t.price_seats }}</p>
         <p class="trial">{{ t.price_trial }}</p>
         <ul class="inc">
           {% for x in t.price_inc %}<li>{{ x }}</li>{% endfor %}
         </ul>
-        <a class="btn btn-primary" href="#demo" data-cta="demo-pricing">{{ t.price_cta }}</a>
+        <a class="btn btn-primary" href="/signup?lang={{ lang }}" data-cta="signup-pricing">{{ t.price_cta }}</a>
         <p class="fine">{{ t.price_fine }}</p>
       </div>
     </div>
@@ -325,7 +337,8 @@ footer{border-top:1px solid var(--line);padding:24px 0;font-size:13px;color:var(
     <div class="wrap">
       <h2>{{ t.final_h }}</h2>
       <p class="sub">{{ t.final_p }}</p>
-      <a class="btn btn-primary" href="#demo" data-cta="demo-final">{{ t.cta_demo }}</a>
+      <a class="btn btn-primary" href="/signup?lang={{ lang }}" data-cta="signup-final">{{ t.cta_start }}</a>
+      <p class="alt-cta"><a href="#demo">{{ t.cta_demo }}</a></p>
     </div>
   </section>
 

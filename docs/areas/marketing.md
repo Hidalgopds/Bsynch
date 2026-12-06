@@ -31,21 +31,29 @@ Campañas, leads y herramientas de crecimiento. Hoy tiene: landing pública `/ma
   - Lista: `GET /api/marketing/leads` (filtro `?status=`), `PATCH /api/marketing/leads/<id>` para estado (new, contacted, won, lost) y notas. Solo `_is_platform_operator()`. Cambios auditados. **No hay ruta para borrar.**
   - Si la base falla, el visitante ve el correo de contacto para no perder el lead.
 
-- **2026-11-14: Precios en la landing** (decisión del dueño): **$149 USD al mes por empresa**, sin cobro por usuario, **14 días gratis después de la demostración**. Están en la tarjeta de Precios y en la nota de la portada, en EN y ES. La prueba revisa que no aparezca ningún otro monto.
+- **2026-11-14: Precios en la landing**: $149 al mes por empresa, 14 días gratis después de la demo. **Reemplazado el 2026-12-06.**
+- **2026-12-06 (urgente, `bsynch.com` ya abre la landing): precio nuevo y registro directo.**
+  - **$49/mes por empresa con 5 personas incluidas + $8/mes por persona extra. 14 días gratis, sin tarjeta, y la prueba empieza al registrarse** (sin demo previa).
+  - El precio **ya no está escrito en la plantilla**: `marketing_landing()` lo lee de las mismas variables de Render que `/signup` y la facturación (`SAAS_BASE_USD`, `SAAS_SEAT_USD`, `SAAS_INCLUDED_SEATS`, `SAAS_TRIAL_DAYS`). Si Settings cambia el precio en Render, la landing cambia sola y nunca se contradice con lo que se cobra.
+  - Botón principal "Empieza gratis" / "Start free" → `/signup?lang=<idioma>` (portada, precios y cierre). El formulario de leads queda abajo como "¿Prefieres hablar primero?".
+  - "Cómo funciona", paso 1: "Regístrate… la prueba empieza al momento, sin tarjeta".
+  - "Persona" = cualquier usuario activo de la empresa (oficina y cuadrillas), igual que `_billing_seats()`.
+  - Prueba: `tests/test_marketing.py` revisa el precio en EN y ES, que no quede `$149`, que los botones vayan a `/signup`, que el precio siga a las variables de Render y que `bsynch.com/` muestre el precio nuevo.
 
 ## Decisiones
-- Precio: un solo plan por empresa y por mes ($149), usuarios ilimitados, 14 días gratis. Hoy la prueba gratis se activa a mano después de la demo, porque todavía no hay registro automático ni Stripe (pendiente de Settings).
-- La landing sigue con `noindex` (cabecera general de Settings). Ya hay precios, así que le toca a Settings permitir `index` solo en `/marketing` para que Google la muestre.
+- Precio vigente (dueño, 2026-12-06): $49/mes con 5 personas + $8 por persona extra, 14 días gratis sin tarjeta, prueba al momento.
+- Subir a $149 cuando Stripe y QuickBooks estén conectados: **pendiente de decidir** (ver recomendación del 2026-12-06 en la conversación). Si se decide, se cambia en Render (`SAAS_BASE_USD`) y la landing lo sigue sola. A los clientes que ya pagan $49 hay que avisarles o respetarles el precio.
+- `bsynch.com/` muestra la landing a visitantes y Google ya puede indexarla (hecho por Settings, 2026-12-06).
 - Sin chino por ahora: el dueño pidió inglés y español.
 
 ## Pendientes
-- [ ] **Pedido de Settings (2026-12-06), decisión del dueño para vender: el precio es $49/mes con 5 personas incluidas + $8 por persona extra, 14 días gratis sin tarjeta, y la prueba empieza al momento de registrarse** (ya no hay aprobación manual). Cambiar la landing `/marketing` (EN y ES) que hoy dice $149 y "14 días gratis después de la demostración", y su prueba que revisa el monto. El botón principal debe ir a `/signup` ("Empieza gratis" / "Start free"). Junto con el pedido del 2026-11-25 (mensaje para oficios y servicios a domicilio). Los anuncios de Meta usan este mismo precio y el botón "Regístrate" a `/signup`.
+- [x] **(Hecho 2026-12-06)** Pedido de Settings (2026-12-06), decisión del dueño para vender: el precio es $49/mes con 5 personas incluidas + $8 por persona extra, 14 días gratis sin tarjeta, y la prueba empieza al momento de registrarse** (ya no hay aprobación manual). Cambiar la landing `/marketing` (EN y ES) que hoy dice $149 y "14 días gratis después de la demostración", y su prueba que revisa el monto. El botón principal debe ir a `/signup` ("Empieza gratis" / "Start free"). Junto con el pedido del 2026-11-25 (mensaje para oficios y servicios a domicilio). Los anuncios de Meta usan este mismo precio y el botón "Regístrate" a `/signup`.
 - [ ] **Pedido de Settings (2026-11-25): reenfocar la landing `/marketing` a oficios y servicios a domicilio** (handyman, remodelación, pintura, plomería, electricidad, técnicos). Hoy el título dice "maneja tu empresa de construcción". Mensaje sugerido: "Cotiza, agenda y cobra tus trabajos desde el teléfono" / "Quote, schedule and get paid from your phone". Ordenar las funciones por el flujo del dueño de oficio: cotización que el cliente acepta en línea → trabajo en el calendario → técnico con fotos y avance → factura con aviso de vencida. El ERP va abajo como "para cuadrillas grandes". Mismo mensaje que `/signup` (Settings ya lo cambió). Solo prometer lo que ya existe.
 - [ ] **Paso 3 (pedido de Settings, 2026-11-21): Marketing pasa a ser un producto para empresas** (decisión del dueño). Para el dueño, la tarjeta Marketing de `/home` ya abre `/hub/marketing` (lista empresas con hub marketing; ejemplo `demo-marketing` "Demo Marketing Co" + tarjeta Platform Admin). Los demás siguen yendo a `/marketing-hub`. Falta: pantallas de marketing por empresa (campañas y leads de cada empresa, filtrados por `company`, con prueba de que una empresa no ve la otra). Los leads de venta de BSynch quedan como herramienta del dueño, enlazados desde Platform Admin (`/platform` → "BSynch sales leads").
 - [x] (Hecho por Settings, 2026-11-21) Flechas ← → en `/marketing-hub` (`static/nav-arrows.js`). Pantalla nueva con sesión = agregar ese script (no en la landing pública).
-- [x] Precios reales: $149/mes por empresa, 14 días gratis.
-- [ ] Pedir a Settings: permitir que Google indexe `/marketing` y crear en Stripe el plan de $149/mes con 14 días de prueba.
+- [x] Precios reales: reemplazados el 2026-12-06 por $49 + $8 por persona extra.
+- [x] Google ya indexa `bsynch.com` y `/marketing` (Settings, 2026-12-06).
 - [x] `migrations/marketing_leads.sql` aplicada en producción (`wanfpiogchwttsippekm`) el 2026-11-14. RLS activo, 0 políticas, 0 filas. Security Advisors: cero ERROR. Solo el INFO "RLS sin políticas" de siempre (58 tablas, antes 57). No se aplica en NNC.
 - [ ] Aviso a Settings: se agregó una línea a `_PUBLIC_FORMS` (`f-lead`, 10/hora).
-- [ ] Botón "Empezar" hacia el registro de empresas cuando Settings lo tenga.
-- [ ] Decidir si `bsynch.com/` (hoy manda a `/login`) debe mostrar la landing. Eso toca la ruta `/`, hay que coordinarlo con Settings.
+- [x] Botón "Empieza gratis" hacia `/signup` (2026-12-06).
+- [x] `bsynch.com/` muestra la landing (Settings, 2026-12-06).

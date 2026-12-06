@@ -464,7 +464,11 @@ def marketing_landing():
     lang = (request.args.get("lang") or "").lower()
     if lang not in MARKETING_LANGS:
         lang = request.accept_languages.best_match(MARKETING_LANGS) or "en"
-    resp = Response(render_template("marketing-landing.html", lang=lang, contact=LEGAL_CONTACT), mimetype="text/html")
+    # Price comes from the same settings that /signup and billing use (Render env), so the page never disagrees
+    price = {"base": "%g" % SAAS_BASE_USD, "seat": "%g" % SAAS_SEAT_USD, "included": SAAS_INCLUDED_SEATS,
+             "days": SAAS_TRIAL_DAYS}
+    resp = Response(render_template("marketing-landing.html", lang=lang, contact=LEGAL_CONTACT, price=price),
+                    mimetype="text/html")
     resp.headers["Vary"] = "Accept-Language"
     return resp
 
