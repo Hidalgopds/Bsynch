@@ -9438,6 +9438,8 @@ def _ct_invite_valid(company, token):
     import hmac
     if company not in CONTRACTOR_COMPANIES or not token:
         return False
+    if CONTRACTOR_COMPANIES.info(company).get("is_demo"):
+        return False  # demo companies take no one in by invitation (Settings, 2026-12-06)
     cur = (_ct_config(f"contractor_invite_{company}", {}) or {}).get("token") or ""
     return bool(cur) and hmac.compare_digest(cur, token)
 
@@ -9447,6 +9449,8 @@ def contractor_admin_invite(company):
     me, err = _ct_admin_guard(company)
     if err:
         return err
+    if CONTRACTOR_COMPANIES.info(company).get("is_demo"):
+        return jsonify({"ok": False, "error": "Demo companies don't take invitations."})
     token = _ct_invite_token(company, regenerate=request.method == "POST")
     return jsonify({"ok": True, "url": f"{_ct_web_base(company)}join/{company}/{token}"})
 
@@ -12007,7 +12011,8 @@ def company_hub_page(hub):
     if not _session_user():
         return redirect(f"/login?next=/hub/{hub}")
     if not _is_platform_operator():
-        if _demo_viewer_company():
+        demo = _demo_viewer_company()
+        if demo and hub in _demo_hubs(demo):
             page = dict(_HUB_PAGES[hub])
             if hub == "marketing":
                 page["soon"] = "Marketing for each company (campaigns, leads and reviews) is being built."
@@ -12023,6 +12028,8 @@ def company_hub_page(hub):
 def company_hub_api(hub):
     operator = bool(_session_user()) and _is_platform_operator()
     demo = "" if operator else (_demo_viewer_company() if _session_user() else "")
+    if demo and hub not in _demo_hubs(demo):
+        demo = ""
     if hub not in _HUB_PAGES or not (operator or demo):
         return jsonify({"ok": False, "error": "Platform administrator only."}), 403
     rows = [{"slug": c["slug"], "name": c["name"], "status": c["status"], "is_demo": bool(c.get("is_demo"))}
@@ -12464,6 +12471,8 @@ def _saas_scope_guard():
     if p in _DEMO_PREVIEW_EXACT or p.startswith(_DEMO_PREVIEW_PREFIX):
         if _demo_viewer_company():
             return None
+    if p in ("/erp-hub", "/erp") and _demo_viewer_company():
+        return redirect("/hub/erp")  # the demo's ERP button never lands on Projects
     if p.startswith("/api/"):
         return jsonify({"ok": False, "error": "Not part of your plan"}), 403
     return redirect("/contractor-hub")
@@ -12480,15 +12489,22 @@ def _demo_viewer_company():
     return co if co and (CONTRACTOR_COMPANIES.info(co) or {}).get("is_demo") else ""
 
 
+def _demo_hubs(co):
+    """The preview hubs a demo company shows: the ones the owner turned on for it in Platform Admin."""
+    hubs = (CONTRACTOR_COMPANIES.info(co) or {}).get("hubs")
+    return [h for h in ("erp", "marketing", "storefront") if isinstance(hubs, list) and h in hubs]
+
+
 @app.route("/api/me/hubs", methods=["GET"])
 def saas_my_hubs():
     """Which /home tiles to show this person: client companies see Contractor only (and Billing)."""
     co = _saas_client_company()
     if co and _demo_viewer_company():
-        # Demo account: every hub, the ones still being built as previews with example companies
+        # Demo account: Contractor plus the preview hubs the owner turned on for the demo company
+        extra = _demo_hubs(co)
         return jsonify({"ok": True, "client": True, "demo": True, "company": co,
-                        "tiles": ["erp", "contractor", "marketing", "storefront", "settings"],
-                        "links": {"erp": "/hub/erp", "marketing": "/hub/marketing", "storefront": "/hub/storefront"}})
+                        "tiles": ["contractor", "settings"] + extra,
+                        "links": {h: f"/hub/{h}" for h in extra}})
     if co:
         return jsonify({"ok": True, "client": True, "tiles": ["contractor", "settings"], "company": co})
     # Hubs still being built (Storefront) show only to platform operators
@@ -13124,6 +13140,32 @@ def _ct_scheduler_loop():
         except Exception as e:
             logger.error("[Storage autopilot] %s", e)
             _record_error(e, "background: storage autopilot")
+        try:
+            _demo_weekly_reset()
+        except Exception as e:
+            logger.error("[Demo reset] %s", e)
+            _record_error(e, "background: demo reset")
+
+
+def _demo_weekly_reset(force=False):
+    """Once a week the demo company goes back to its sample data, with dates around today, so the demo's
+    calendar is never empty (Settings, 2026-12-06). The work is the database function demo_construction_reset
+    (migrations/demo_reset_function.sql), which only touches the demo company."""
+    import datetime as dt
+    last = (_ct_config("demo_reset_at", {}) or {}).get("at") or ""
+    now = dt.datetime.utcnow()
+    try:
+        due = force or not last or now - dt.datetime.fromisoformat(last.rstrip("Z")) > dt.timedelta(days=7)
+    except ValueError:
+        due = True
+    if not due:
+        return False
+    r = requests.post(f"{_MASTER_URL}/rest/v1/rpc/demo_construction_reset", json={}, headers=_master_hdr(), timeout=60)
+    if not r.ok:
+        raise RuntimeError(f"demo reset failed: {r.status_code} {r.text[:160]}")
+    _ct_set_config("demo_reset_at", {"at": now.isoformat(timespec="seconds") + "Z"})
+    _audit("company.demo_reset", "demo-construction", {"scheduled": not force}, actor="BSynch")
+    return True
 
 
 if os.environ.get("CT_SCHEDULER", "1") == "1":

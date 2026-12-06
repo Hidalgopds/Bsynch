@@ -12,7 +12,8 @@ DB["contractor_companies"] = [
     {"slug": "bsynch", "name": "Bsynch", "status": "active", "hubs": ["contractor"], "billing_exempt": True},
     {"slug": "tdg", "name": "TDG Energy Services", "status": "active", "hubs": ["erp"], "billing_exempt": True},
     {"slug": "mbr", "name": "MBR (Test)", "status": "paused", "hubs": ["erp"], "is_demo": True},
-    {"slug": "demo-construction", "name": "Demo Construction Co", "status": "active", "hubs": ["contractor"], "is_demo": True,
+    {"slug": "demo-construction", "name": "Demo Construction Co", "status": "active",
+     "hubs": ["contractor", "erp", "marketing", "storefront"], "is_demo": True,
      "billing_exempt": True},
     {"slug": "demo-marketing", "name": "Demo Marketing Co", "status": "active", "hubs": ["marketing"], "is_demo": True},
     {"slug": "demo-store", "name": "Demo Store", "status": "active", "hubs": ["storefront"], "is_demo": True},
@@ -39,9 +40,30 @@ names = [c["slug"] for c in get("/api/hub/erp", "Rev").json["companies"]]
 check("demo account never sees TDG", "tdg" not in names and "mbr" in names)
 check("demo account: Storefront preview opens", get("/storefront-hub", "Rev").status_code == 200)
 r = get("/erp", "Rev")
-check("demo account: the real ERP screens stay closed", r.status_code == 302 and "/erp" not in r.headers["Location"].replace("/erp-hub", ""))
+check("demo account: the real ERP screens stay closed (sent to the preview)", r.status_code == 302 and r.headers["Location"].endswith("/hub/erp"))
 check("demo account: ERP data API stays closed", get("/api/erp-hub", "Rev").status_code in (302, 401, 403))
 check("demo account: Platform Admin closed", get("/api/platform/hub-companies", "Rev").status_code == 403)
+r = get("/erp-hub", "Rev")
+check("demo account: the ERP button lands on the ERP preview, never on Projects", r.headers["Location"].endswith("/hub/erp"))
+
+# ── the owner chooses which preview hubs the demo shows (Platform Admin hub boxes) ──
+next(c for c in DB["contractor_companies"] if c["slug"] == "demo-construction")["hubs"] = ["contractor", "erp"]
+A.CONTRACTOR_COMPANIES.reload()
+A._saas_co_cache.clear()
+h = get("/api/me/hubs", "Rev").json
+check("hubs turned off for the demo are not shown ('Coming soon' hidden)",
+      "marketing" not in h["tiles"] and "storefront" not in h["tiles"] and "erp" in h["tiles"])
+check("a hub turned off can't be opened by URL either",
+      get("/hub/marketing", "Rev").status_code == 302 and get("/api/hub/storefront", "Rev").status_code == 403)
+
+# ── demo companies take no one in by invitation ──
+inv = get("/api/contractor/demo-construction/admin/invite", "Rev").json
+check("demo company: no invite link", inv["ok"] is False and "url" not in inv)
+check("demo company: an old invite link doesn't work", A._ct_invite_valid("demo-construction", "anything") is False)
+
+# ── weekly reset: only when a week has passed ──
+DB["app_config"].append({"key": "demo_reset_at", "value": {"at": "2999-01-01T00:00:00Z"}})
+check("demo reset waits a week", A._demo_weekly_reset() is False)
 
 # ── a normal trial client still sees only Contractor ──
 t = get("/api/me/hubs", "Tina").json
