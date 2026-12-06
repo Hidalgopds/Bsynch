@@ -56,6 +56,8 @@ Campañas, leads y herramientas de crecimiento. Hoy tiene: landing pública `/ma
   - **Prueba:** `tests/test_marketing.py` (101 verificaciones): una empresa no ve ni edita lo de otra, el User común no entra, `company_slug` del cuerpo se ignora, el honeypot funciona, las demos no mandan correo y la visita del dueño queda auditada.
   - **Bloqueo actual (Settings):** la regla de plan `_saas_scope_guard` solo deja a las empresas cliente usar Contractor, así que sus Managers todavía reciben "Not part of your plan" en `/marketing/` y `/api/marketing/`. La prueba lo deja anotado y revisa las reglas de Marketing con esa guardia apartada. Hoy funciona para el dueño, para Hicons y Bsynch, y para el formulario público.
 
+- **2026-12-06: Anuncios de Meta de BSynch** (`marketing/ads/2026-12-meta/`): 3 anuncios × 2 idiomas (ES "usted" / EN), feed 1080×1350. Usan el logo real sin fondo y capturas reales de la app con datos de prueba. Los textos para Meta (texto principal, titular y descripción, con conteo de caracteres) están en el README de esa carpeta. Sin foto de persona por ahora.
+
 ## Decisiones
 - Leads por empresa: los ven Managers y Leaders, no los Users comunes. Un lead tiene datos de clientes, y el técnico no necesita verlos.
 - Cuando el ERP se venda (Settings lo agregue a `SAAS_HUBS_READY`), sacar "Próximamente" de la landing y ajustar la prueba "ERP is really not on sale yet".
