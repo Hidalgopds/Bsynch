@@ -57,6 +57,20 @@ A.SAAS_BASE_USD, A.SAAS_SEAT_USD, A.SAAS_INCLUDED_SEATS = _old
 check("price follows the Render settings", "$149" in moved and "8 people included" in moved and "$10/month" in moved
       and "$49" not in moved)
 
+# ── message for trades and home services (Settings request 2026-11-25), same as /signup ──
+check("EN headline for trades", "Quote, schedule and get paid from your phone." in html and "handyman" in html.lower())
+check("ES headline for trades", "Cotiza, agenda y cobra tus trabajos desde el teléfono." in es and "handyman" in es.lower())
+check("old construction message gone", "contracting business" not in html and "empresa de construcción" not in es)
+_flow = ["Quotes they accept online", "Your schedule", "Techs on the job", "Invoices that get paid"]
+check("features follow the trade owner's flow: quote → schedule → tech → invoice",
+      all(x in html for x in _flow) and [html.index(x) for x in _flow] == sorted(html.index(x) for x in _flow))
+# ERP is not sold yet (SAAS_HUBS_READY): it may only appear under "Coming soon", never as a feature you get today
+_cards = html.split('class="grid"')[1].split('class="big"')[0]
+check("ERP features not promised as included", "PIN" not in _cards and "Timesheets" not in _cards and "Inventory" not in _cards)
+check("ERP shown as coming soon for larger crews (EN/ES)", "For larger crews" in html and "Coming soon" in html
+      and "Para cuadrillas grandes" in es and "Próximamente" in es)
+check("ERP is really not on sale yet", "erp" not in A.SAAS_HUBS_READY)
+
 # ── bsynch.com opens the landing for visitors, with the new price ──
 home = anon.get("/?lang=en")
 hb = home.get_data(as_text=True)
