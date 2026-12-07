@@ -61,7 +61,12 @@ Campañas, leads y herramientas de crecimiento. Hoy tiene: landing pública `/ma
 - **2026-12-07: Videos de los 3 anuncios** (Reels/Stories, 9:16, 1080×1920, 24 s, ES y EN), hechos con **Remotion 4.0.548**. Por decisión del dueño **no van al repo** (es público): el proyecto y los MP4 se entregaron aparte. Marca: BSynch al frente y al cierre "BSynch by Hidalgo Ops". Usan las mismas capturas reales con datos de prueba que los anuncios de imagen. Son videos sin música: llevan una pista de audio en silencio para que Meta los acepte.
   - Licencia de Remotion revisada en su `LICENSE.md` oficial (paquete npm 4.0.548): gratis para empresas con fines de lucro de **hasta 3 empleados**, también para uso comercial, y crear videos es un uso permitido. Si la empresa pasa de 3 empleados, hay que comprar la Company License. El texto avisa que la licencia cambia un poco en Remotion 5.0: revisarla antes de actualizar.
 
+- **2026-12-07: Cambio de plan del dueño.** Los **videos los edita Xavito** (editor del dueño): Marketing **no** arma videos ni usa Remotion. A Marketing le tocan **presentaciones e imágenes de campaña**. Las piezas de campaña **no van al repo** (es público): se entregan solo los archivos.
+  - Entregadas: 12 imágenes de los 3 anuncios (cotización a factura, cobros, equipo en campo) × ES/EN × feed 4:5 (1080×1350) y Stories 9:16 (1080×1920, con las franjas de arriba y abajo libres). Marca: BSynch al frente y "BSynch by Hidalgo Ops" al pie. Capturas reales con datos de prueba, el mismo precio que `/signup` y los mismos textos para Meta que `marketing/ads/2026-12-meta/README.md`.
+  - Pendiente de decidir: las 6 imágenes de feed del 2026-12-06 siguen en `marketing/ads/2026-12-meta/` (repo público). Quitarlas del repo no las borra del historial de git.
+
 ## Decisiones
+- Videos: los hace Xavito. Marketing solo hace presentaciones e imágenes, fuera del repo.
 - Leads por empresa: los ven Managers y Leaders, no los Users comunes. Un lead tiene datos de clientes, y el técnico no necesita verlos.
 - Cuando el ERP se venda (Settings lo agregue a `SAAS_HUBS_READY`), sacar "Próximamente" de la landing y ajustar la prueba "ERP is really not on sale yet".
 - Precio vigente (dueño, 2026-12-06): $49/mes con 5 personas + $8 por persona extra, 14 días gratis sin tarjeta, prueba al momento.
