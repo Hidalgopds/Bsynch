@@ -120,3 +120,6 @@
 - Un solo worker de gunicorn: los límites de intentos viven en memoria (si se suben workers, moverlos a la base).
 - Reporte de seguridad: mensual (día 1) + alertas inmediatas; va al dueño (`DEFAULT_COMPANY_ADMIN_USER` o `SECURITY_REPORT_TO`).
 - Acceso de soporte del admin a una empresa: solo si su Manager lo da (24 o 72 h) y todo queda registrado.
+
+## Cambios hechos desde otras secciones
+- 2026-12-07 (Contractor): en empresas demo, mandar a direcciones de ejemplo ahora responde "enviado" (sin 502) y el Mail room lo marca "Demo"; sigue sin salir ningún correo a `@example.*`. Se ajustó la prueba `demo: invented client not emailed` en `tests/test_companies.py`.
