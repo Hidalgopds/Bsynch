@@ -58,6 +58,9 @@ Campañas, leads y herramientas de crecimiento. Hoy tiene: landing pública `/ma
 
 - **2026-12-06: Anuncios de Meta de BSynch** (`marketing/ads/2026-12-meta/`): 3 anuncios × 2 idiomas (ES "usted" / EN), feed 1080×1350. Usan el logo real sin fondo y capturas reales de la app con datos de prueba. Los textos para Meta (texto principal, titular y descripción, con conteo de caracteres) están en el README de esa carpeta. Sin foto de persona por ahora.
 
+- **2026-12-07: Videos de los 3 anuncios** (Reels/Stories, 9:16, 1080×1920, 24 s, ES y EN), hechos con **Remotion 4.0.548**. Por decisión del dueño **no van al repo** (es público): el proyecto y los MP4 se entregaron aparte. Marca: BSynch al frente y al cierre "BSynch by Hidalgo Ops". Usan las mismas capturas reales con datos de prueba que los anuncios de imagen. Son videos sin música: llevan una pista de audio en silencio para que Meta los acepte.
+  - Licencia de Remotion revisada en su `LICENSE.md` oficial (paquete npm 4.0.548): gratis para empresas con fines de lucro de **hasta 3 empleados**, también para uso comercial, y crear videos es un uso permitido. Si la empresa pasa de 3 empleados, hay que comprar la Company License. El texto avisa que la licencia cambia un poco en Remotion 5.0: revisarla antes de actualizar.
+
 ## Decisiones
 - Leads por empresa: los ven Managers y Leaders, no los Users comunes. Un lead tiene datos de clientes, y el técnico no necesita verlos.
 - Cuando el ERP se venda (Settings lo agregue a `SAAS_HUBS_READY`), sacar "Próximamente" de la landing y ajustar la prueba "ERP is really not on sale yet".
