@@ -8112,8 +8112,11 @@ def _ct_mail(company, kind, to, cc, subject, html_body, reply_to=None, from_name
         return (_ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name, attachments=attachments)
                 if attachments else _ct_send_email(to, cc, subject, html_body, reply_to=reply_to, from_name=from_name))
 
-    if company and not to and CONTRACTOR_COMPANIES.info(company).get("is_demo"):
-        ok, err = False, "demo company: sample address, not sent"
+    demo = bool(company and not to and CONTRACTOR_COMPANIES.info(company).get("is_demo"))
+    if demo:
+        # Nobody to email (only sample addresses): nothing goes out, but the demo carries on as if it
+        # had been sent, so a quote or invoice shows "Sent" instead of an error in front of a prospect
+        ok, err, via = True, None, "demo"
     else:
         acct = _ct_gmail_account(company) if kind in CT_GMAIL_KINDS else None
         if acct:
@@ -8132,8 +8135,9 @@ def _ct_mail(company, kind, to, cc, subject, html_body, reply_to=None, from_name
     try:
         requests.post(f"{sb_url()}/rest/v1/contractor_mail_log", headers=sb_headers(), timeout=5, json={
             "company": company, "kind": kind[:40], "ref": str(ref or "")[:80], "to_addrs": ", ".join(to or [])[:1000],
-            "cc_addrs": ", ".join(cc or [])[:1000], "subject": subject[:300], "status": "sent" if ok else "failed",
-            "error": (err or "")[:500], "via": via, "sent_by": str(sent_by or "")[:80]})
+            "cc_addrs": ", ".join(cc or [])[:1000], "subject": subject[:300],
+            "status": "demo" if demo else ("sent" if ok else "failed"),
+            "error": ("demo company: sample address, not emailed" if demo else (err or ""))[:500], "via": via, "sent_by": str(sent_by or "")[:80]})
     except Exception as e:
         logger.warning("[Mail log] %s", e)
     return ok, err

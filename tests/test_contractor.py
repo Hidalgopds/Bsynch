@@ -270,6 +270,23 @@ A._ANTHROPIC_CLIENT = None
 check("ai draft: clear message when AI is not set up", send("POST", "/api/contractor/hicons/estimates/ai-draft", "Hana", {"text": email}).status_code == 503)
 A._ANTHROPIC_CLIENT = _saved_ai
 
+# ── demo companies: sample clients never get email, but the demo flow reads "Sent" ──
+_rows_before = list(DB.get("contractor_companies") or [])
+DB.setdefault("contractor_companies", []).append(
+    {"slug": "demo-co-test", "name": "Demo Co Test", "status": "active", "hubs": ["contractor"], "is_demo": True})
+A.CONTRACTOR_COMPANIES.reload()
+MAIL.clear()
+with A.app.test_request_context("/"):
+    ok, err = A._ct_mail("demo-co-test", "invoice", ["kevin@example.com"], ["office@example.com"], "Invoice X", "<p>x</p>")
+    ok2, _ = A._ct_mail("hicons", "invoice", ["kevin@example.com"], [], "Invoice Y", "<p>y</p>")
+log = [x for x in DB["contractor_mail_log"] if x.get("company") == "demo-co-test"]
+check("demo: sending to sample addresses counts as sent, no error", ok and err is None)
+check("demo: nothing is actually emailed to sample addresses", not any("Invoice X" in m["subject"] for m in MAIL))
+check("demo: the Mail room log says demo, not sent", log and log[-1]["status"] == "demo")
+check("demo rule never applies to a real company", any("Invoice Y" in m["subject"] for m in MAIL))
+DB["contractor_companies"][:] = _rows_before
+A.CONTRACTOR_COMPANIES.reload()
+
 # ── PWA opens on Projects ──
 r = get("/contractor/hicons?source=pwa", "Hana")
 check("app icon opens the Projects screen", r.status_code in (301, 302) and "/contractor/projects" in r.headers.get("Location", ""))

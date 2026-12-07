@@ -177,7 +177,7 @@ function renderLog(){
   document.getElementById('kinds').innerHTML = KINDS.map(function(k){ return '<button class="chip' + (k[0] === kindFilter ? ' on' : '') + '" data-kind="' + k[0] + '">' + k[1] + '</button>'; }).join('');
   var q = document.getElementById('q').value.trim().toLowerCase();
   var list = D.log.filter(function(l){
-    if(kindFilter === 'failed' && l.status === 'sent') return false;
+    if(kindFilter === 'failed' && l.status !== 'failed') return false;
     if(kindFilter !== 'all' && kindFilter !== 'failed' && kindOf(l) !== kindFilter) return false;
     return !q || (l.to_addrs + ' ' + l.cc_addrs + ' ' + l.subject).toLowerCase().indexOf(q) >= 0;
   });
@@ -186,7 +186,9 @@ function renderLog(){
       '<td><span class="kind">' + esc(kindLabel(l)) + '</span></td>' +
       '<td>' + esc(l.to_addrs) + (l.cc_addrs ? '<small>CC ' + esc(l.cc_addrs) + '</small>' : '') + '</td>' +
       '<td>' + esc(l.subject) + '</td>' +
-      '<td>' + (l.status === 'sent' ? '<span class="st-ok">&#10003; Sent</span>' : '<span class="st-bad">&#10007; Failed</span><small>' + esc(l.error) + '</small>') + '</td></tr>';
+      '<td>' + (l.status === 'sent' ? '<span class="st-ok">&#10003; Sent</span>'
+        : l.status === 'demo' ? '<span class="st-ok">&#127917; Demo</span><small>Sample address: not emailed</small>'
+        : '<span class="st-bad">&#10007; Failed</span><small>' + esc(l.error) + '</small>') + '</td></tr>';
   }).join('') : '<tr><td colspan="5" class="empty">' + (D.log.length ? 'Nothing matches.' : 'No emails yet. They will show up here as the app sends them.') + '</td></tr>';
 }
 document.getElementById('kinds').onclick = function(e){ var c = e.target.closest('[data-kind]'); if(c){ kindFilter = c.dataset.kind; renderLog(); } };
