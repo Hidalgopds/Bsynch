@@ -65,6 +65,8 @@ own = as_user(OWN)
 own.get("/erp-hub/tdg")
 names = [c["name"] for c in own.get("/api/contacts").json]
 check("owner in TDG sees TDG only", names == ["TDG Inspector"])
+tdg_people = own.get("/api/users").data
+check("TDG keeps its crews with old firm names, not Acme's", b"TDG Welder" in tdg_people and b"Acme Fitter" not in tdg_people)
 own.get("/erp-hub/acme")
 check("owner can open any company", [c["name"] for c in own.get("/api/contacts").json] == ["Acme Buyer 2"])
 

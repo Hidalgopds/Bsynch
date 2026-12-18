@@ -4138,8 +4138,30 @@ def _erp_people_q():
     if not co:
         return ""
     if co == ERP_DEFAULT_COMPANY:
-        return f"&or=(contractor_company.is.null,contractor_company.eq.{co})"
+        # TDG keeps everyone it saw before (its crews carry old free-text firm names in contractor_company),
+        # minus the people of the other ERP companies
+        others = [x for x in _erp_all_slugs() if x != co]
+        if not others:
+            return ""
+        return "&or=(contractor_company.is.null,contractor_company.not.in.(" + ",".join(others) + "))"
     return "&contractor_company=eq." + requests.utils.quote(co, safe="")
+
+
+_erp_slugs_cache = {"at": 0.0, "slugs": []}
+
+
+def _erp_all_slugs():
+    """Slugs of every company with the ERP hub, any status (pending and paused too). Cached a minute."""
+    if _ptime.time() - _erp_slugs_cache["at"] > 60:
+        try:
+            r = requests.get(f"{_MASTER_URL}/rest/v1/contractor_companies?select=slug,hubs", headers=_master_hdr(), timeout=6)
+            if r.ok:
+                _erp_slugs_cache["slugs"] = sorted({c["slug"] for c in r.json()
+                                                    if c.get("slug") and "erp" in (c.get("hubs") or [])} | {ERP_DEFAULT_COMPANY})
+        except Exception as e:
+            logger.warning("[erp] slugs: %s", e)
+        _erp_slugs_cache["at"] = _ptime.time()
+    return _erp_slugs_cache["slugs"]
 
 
 @app.route("/api/workers", methods=["GET"])
@@ -13137,6 +13159,7 @@ def erp_hub_add_company():
             reg.reload()
         except Exception:
             pass
+    _erp_slugs_cache["at"] = 0.0
     _audit("erp.company_registered", slug, {"name": name, "pending": not owner})
     return jsonify({"ok": True, "slug": slug, "name": name, "status": "active" if owner else "pending"})
 
