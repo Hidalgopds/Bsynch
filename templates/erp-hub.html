@@ -50,6 +50,18 @@ footer{text-align:center;padding:16px;font-size:12px;color:#566275}
     <button type="submit" style="padding:8px 14px;border:0;border-radius:8px;background:#0f766e;color:#fff;font-weight:700;cursor:pointer">Add company</button>
     <span id="addMsg" role="status" style="margin-left:8px"></span>
   </form>
+  <form id="cons" class="note" hidden style="border-style:solid">
+    <b>ERP consultants</b> <span style="color:#566275">(only you see this)</span><br>
+    A consultant runs the ERP of the companies you check here, and nothing else. A new person gets an email to choose a password; two-step verification is required before she can work.<br>
+    <label for="cName">Full name</label><br>
+    <input id="cName" maxlength="80" required style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;width:100%;max-width:360px;margin:4px 0">
+    <br><label for="cEmail">Email (only for a new person)</label><br>
+    <input id="cEmail" type="email" maxlength="160" style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;width:100%;max-width:360px;margin:4px 0">
+    <div id="cCos" style="margin:6px 0"></div>
+    <button type="submit" style="padding:8px 14px;border:0;border-radius:8px;background:#0f766e;color:#fff;font-weight:700;cursor:pointer">Save consultant</button>
+    <span id="cMsg" role="status" style="margin-left:8px"></span>
+    <div id="cList" style="margin-top:8px"></div>
+  </form>
 </main>
 <footer>BSynch &middot; ERP</footer>
 <script>
@@ -71,7 +83,35 @@ fetch('/api/erp-hub', {credentials: 'same-origin'}).then(function(r){ return r.j
   '<span>Which companies use the ERP, turn it on or off, add companies. Only you see this.</span></a>');
   document.getElementById('note').hidden = !locked;
   document.getElementById('add').hidden = !d.can_add;
+  if (!d.consultant) loadConsultants(d.companies);
 }).catch(function(){ document.getElementById('grid').textContent = 'Connection error. Refresh the page.'; });
+function loadConsultants(cos){
+  var f = document.getElementById('cons');
+  f.hidden = false;
+  document.getElementById('cCos').innerHTML = cos.map(function(c){
+    return '<label style="margin-right:12px"><input type="checkbox" value="' + esc(c.slug) + '"> ' + esc(c.name) + '</label>';
+  }).join('');
+  fetch('/api/platform/erp-consultants', {credentials: 'same-origin'}).then(function(r){ return r.json(); }).then(function(d){
+    if (!d.ok) return;
+    document.getElementById('cList').innerHTML = Object.keys(d.consultants).map(function(n){
+      return '<div>&#128100; <b>' + esc(n) + '</b>: ' + esc((d.consultants[n] || []).join(', ') || 'no companies yet') + '</div>';
+    }).join('');
+  });
+}
+document.getElementById('cons').addEventListener('submit', function(e){
+  e.preventDefault();
+  var msg = document.getElementById('cMsg');
+  var picked = Array.prototype.map.call(document.querySelectorAll('#cCos input:checked'), function(i){ return i.value; });
+  msg.textContent = 'Saving…';
+  fetch('/api/platform/erp-consultants', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name: document.getElementById('cName').value, email: document.getElementById('cEmail').value,
+                              companies: picked, lang: 'es'})})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) { msg.textContent = d.error || 'Could not save'; return; }
+      msg.textContent = d.invited ? 'Saved. She got an email to choose her password.' : 'Saved.';
+      setTimeout(function(){ location.reload(); }, 1500);
+    }).catch(function(){ msg.textContent = 'Connection error.'; });
+});
 document.getElementById('add').addEventListener('submit', function(e){
   e.preventDefault();
   var msg = document.getElementById('addMsg');

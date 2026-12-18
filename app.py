@@ -2956,6 +2956,8 @@ def _auth_user_row(name, fields="name,username,email,role,approved,password,cont
 def _two_factor_required(u):
     """True when the person's company asks everyone to use an authenticator app."""
     co = u.get("contractor_company")
+    if u.get("name") and _is_erp_consultant(u["name"]):
+        return True  # ERP consultants work inside client companies: two-step sign-in always on
     return co in CONTRACTOR_COMPANIES and bool((_ct_config(f"contractor_company_{co}", {}) or {}).get("require_2fa"))
 
 
@@ -13149,6 +13151,29 @@ def platform_erp_consultants():
         return jsonify({"ok": True, "consultants": allc})
     data = request.get_json() or {}
     name = " ".join(str(data.get("name") or "").split())[:80]
+    email = str(data.get("email") or "").strip().lower()[:160]
+    invited = False
+    if name and not _auth_user_row(name, "name") and email and not data.get("remove"):
+        # New person: an account with no known password and a one-time link by email to choose one
+        import secrets
+        if len(name) < 2 or not _EMAIL_OK.fullmatch(email):
+            return jsonify({"ok": False, "error": "Write a full name and a valid email"}), 400
+        for field in ("email", "username"):
+            chk = requests.get(f"{_MASTER_URL}/rest/v1/app_users?{field}=eq.{requests.utils.quote(email)}&select=id&limit=1",
+                               headers=_master_hdr(), timeout=6)
+            if chk.ok and chk.json():
+                return jsonify({"ok": False, "error": "That email already has an account"}), 409
+        c = requests.post(f"{_MASTER_URL}/rest/v1/app_users",
+                          json={"name": name, "username": email, "email": email, "role": "worker", "approved": True,
+                                "contractor_company": None, "password": hash_password(secrets.token_urlsafe(32))},
+                          headers={**_master_hdr(), "Prefer": "return=minimal"}, timeout=8)
+        if not c.ok:
+            return jsonify({"ok": False, "error": "Could not create the account"}), 502
+        link = _pw_link_new(name, "setup", by=_session_user())
+        if link:
+            _pw_link_email(email, name, link, "setup", es=str(data.get("lang") or "es") == "es")
+            invited = True
+        _audit("erp.consultant_invited", name)
     if not name or not _auth_user_row(name, "name"):
         return jsonify({"ok": False, "error": "That person has no account"}), 404
     if _ct_is_owner_account(_auth_user_row(name, "username,email") or {}):
@@ -13162,7 +13187,7 @@ def platform_erp_consultants():
     allc[name] = companies
     _ct_set_config("erp_consultants", allc)
     _audit("erp.consultant_set", name, {"companies": companies})
-    return jsonify({"ok": True, "consultants": allc})
+    return jsonify({"ok": True, "consultants": allc, "invited": invited})
 
 
 # Paths that belong to other hubs or to the whole platform: an ERP consultant never reaches them
@@ -13171,7 +13196,11 @@ _ERP_CONSULTANT_BLOCKED = ("/contractor", "/api/contractor/", "/homelab", "/api/
                            "/platform", "/api/platform", "/billing", "/api/billing", "/api/stripe", "/admin",
                            "/api/admin", "/migrate", "/api/data", "/api/team-members", "/api/register", "/hub/", "/api/hub/")
 _ERP_CONSULTANT_ALLOWED = {"/api/users/has-pin", "/api/users/verify-pin", "/api/users/set-consent", "/contractor/account",
-                           "/api/contractor/account", "/api/contractor/profile", "/api/contractor/password"}
+                           "/api/contractor/account", "/api/contractor/profile", "/api/contractor/password",
+                           "/api/contractor/me", "/api/contractor/agreements/mine"}
+# Until two-step sign-in is on, a consultant only reaches her account page to turn it on
+_ERP_2FA_SETUP_OK = ("/contractor/account", "/api/contractor/me", "/api/contractor/password", "/api/contractor/agreements/mine",
+                     "/api/auth/", "/api/me/", "/api/login", "/api/logout", "/api/session-version", "/logout", "/login")
 _ERP_GLOBAL_WRITES = ("/api/config/", "/api/ops-settings")
 _ERP_NO_COMPANY_OK = ("/api/erp-hub", "/api/me/", "/api/auth/", "/api/login", "/api/logout", "/api/session-version")  # settings shared by every company: owner only for now
 
@@ -13181,6 +13210,12 @@ def _erp_consultant_guard():
     p = request.path
     if p.startswith("/static/") or not _session_user() or not _is_erp_consultant() or _is_platform_owner():
         return None
+    if not (_auth_user_row(_session_user(), "totp_enabled") or {}).get("totp_enabled"):
+        if p.startswith(_ERP_2FA_SETUP_OK):
+            return None
+        if p.startswith("/api/"):
+            return jsonify({"ok": False, "error": "Turn on two-step verification first", "setup_2fa": True}), 403
+        return redirect("/contractor/account")
     if p in _ERP_CONSULTANT_ALLOWED:
         return None
     blocked = any(p == b.rstrip("/") or p.startswith(b) for b in _ERP_CONSULTANT_BLOCKED)

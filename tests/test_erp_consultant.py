@@ -32,7 +32,12 @@ r = send("POST", "/api/platform/erp-consultants", OWN, {"name": "Connie", "compa
 check("owner assigns Acme and Beta (unknown ids dropped)", r.json["ok"] and r.json["consultants"]["Connie"] == ["acme", "beta"])
 check("assignment is audited", any(a["action"] == "erp.consultant_set" and a["target"] == "Connie" for a in DB["audit_log"]))
 
+# two-step verification is required before a consultant can work
 con = as_user("connie")
+check("without two-step she only reaches her account page", con.get("/api/contacts").status_code == 403
+      and con.get("/erp-hub").headers.get("Location", "").endswith("/contractor/account"))
+check("her account page opens", con.get("/contractor/account").status_code == 200)
+next(u for u in DB["app_users"] if u["name"] == "Connie")["totp_enabled"] = True
 check("consultant's home shows ERP and Settings only", con.get("/api/me/hubs").json["tiles"] == ["erp", "settings"])
 check("consultant sees the ERP Home", con.get("/erp-hub").status_code == 200)
 lst = {c["slug"] for c in con.get("/api/erp-hub").json["companies"]}
@@ -112,8 +117,19 @@ check("daily job closes every company's open check-ins", r.status_code == 200 an
 absent = {(a["worker_name"], a["company"]) for a in DB["attendance_reports"]}
 check("absences are written in each worker's own company", ("TDG Welder", "tdg") not in absent and ("Acme Fitter", "acme") not in absent)
 
+# ── the owner invites a new consultant by email ──
+MAIL.clear()
+r = send("POST", "/api/platform/erp-consultants", OWN, {"name": "Nora New", "email": "nora@example.com", "companies": ["beta"]})
+nora = next((u for u in DB["app_users"] if u["name"] == "Nora New"), None)
+check("new consultant: account created and invited", r.json["ok"] and r.json["invited"] and nora and nora["contractor_company"] is None
+      and any("nora@example.com" in m["to"] for m in MAIL))
+check("invite audited", any(a["action"] == "erp.consultant_invited" for a in DB["audit_log"]))
+check("a used email is refused", send("POST", "/api/platform/erp-consultants", OWN,
+      {"name": "Other", "email": "nora@example.com", "companies": []}).status_code == 409)
+
 # ── removing the consultant closes the door ──
 send("POST", "/api/platform/erp-consultants", OWN, {"name": "Connie", "remove": True})
+next(u for u in DB["app_users"] if u["name"] == "Connie")["totp_enabled"] = False
 forget_sessions()
 check("removed consultant no longer sees the ERP Home list", as_user("connie").get("/api/erp-hub").status_code == 403)
 
