@@ -223,7 +223,7 @@ check("admin delete archives the receipt", send("DELETE", "/api/facturas/" + fid
       and row("facturas", fid) and get("/api/facturas", "Mia").json["facturas"] == [])
 # ── attendance and contacts are archived too ──
 DB["attendance_reports"] = [{"id": 501, "worker_name": "Zed", "type": "late", "report_date": "2026-11-14", "created_at": "2026-11-14"}]
-DB["contacts"] = [{"id": "k1", "name": "Site Inspector", "company": "City"}]
+DB["contacts"] = [{"id": "k1", "name": "Site Inspector", "organization": "City", "company": "tdg"}]
 check("plain worker can't archive attendance", send("DELETE", "/api/attendance/501", "Mia").status_code == 403)
 check("lead archives attendance, record kept", crew.delete("/api/attendance/501").json.get("archived")
       and row("attendance_reports", 501)["archived_by"] == "Crew One" and get("/api/attendance", "Mia").json == [])
@@ -235,7 +235,7 @@ check("admin restores the contact", send("POST", "/api/erp/archive/contacts/k1/r
 
 # ── /admin/wipe moves the log to daily_log_archive, nothing is lost ──
 A.CRON_SECRET = "test-cron-key"
-DB["daily_log"] = [{"id": i, "position": "A-101", "date": "2026-11-0%d" % (i % 9 + 1), "progress_pct": i, "notes": "n%d" % i}
+DB["daily_log"] = [{"id": i, "position": "A-101", "date": "2026-11-0%d" % (i % 9 + 1), "progress_pct": i, "notes": "n%d" % i, "company": "tdg"}
                    for i in range(1, 8)]
 original = [dict(x) for x in DB["daily_log"]]
 check("wipe without the key is refused", anon.post("/admin/wipe").status_code == 403 and len(DB["daily_log"]) == 7)

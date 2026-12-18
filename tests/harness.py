@@ -146,6 +146,20 @@ def _cond(row, expr):
 _SKIP = {"select", "order", "limit", "offset", "on_conflict", "columns"}
 
 
+# Column defaults the real database fills in: every ERP table has company default 'tdg' (step 1 of the
+# ERP multi-company work); rows the tests put straight into DB behave as if the database added it.
+_ERP_DEFAULT_TABLES = {"workers", "checkins", "attendance_reports", "safety_meetings", "daily_log", "inventory_items",
+                       "unit_issues", "unit_issue_history", "project_units", "unit_materials", "unit_material_history",
+                       "sent_units", "material_requests", "material_documents", "purchase_orders", "suppliers", "facturas",
+                       "contacts", "notifications", "notification_reads", "worker_locations", "worker_location_history"}
+
+
+def _with_defaults(path, row):
+    if path in _ERP_DEFAULT_TABLES and "company" not in row:
+        row["company"] = "tdg"
+    return row
+
+
 def _match(row, filters):
     for k, v in filters:
         if k in _SKIP:
@@ -273,7 +287,7 @@ def fake_get(url, params=None, headers=None, timeout=None, **kw):
         return Resp({"error": "offline in tests"}, 404)
     path, filters = _parse(url, params)
     CALLS.append(("GET", path))
-    rows = [r for r in DB.get(path, []) if _match(r, filters)]
+    rows = [r for r in DB.get(path, []) if _match(_with_defaults(path, r), filters)]
     total = len(rows)
     rows = _page(_order(rows, filters), filters, headers)
     h = {}
@@ -316,7 +330,7 @@ def fake_post(url, json=None, data=None, headers=None, timeout=None, params=None
     items = json if isinstance(json, list) else [json or {}]
     out = []
     for it in items:
-        row = {"id": str(uuid.uuid4()), "created_at": _now(), **copy.deepcopy(it)}
+        row = _with_defaults(path, {"id": str(uuid.uuid4()), "created_at": _now(), **copy.deepcopy(it)})
         if path in ("app_config", "app_settings"):
             row.pop("id", None)
         old, cols = _dup(path, row, rows)
@@ -341,7 +355,7 @@ def fake_patch(url, json=None, data=None, headers=None, timeout=None, params=Non
     path, filters = _parse(url, params)
     CALLS.append(("PATCH", path))
     rows = DB.get(path, [])
-    hit = [r for r in rows if _match(r, filters)]
+    hit = [r for r in rows if _match(_with_defaults(path, r), filters)]
     for r in hit:
         new = dict(r, **copy.deepcopy(json or {}))
         old, _ = _dup(path, new, [x for x in rows if x is not r])
@@ -364,7 +378,7 @@ def fake_delete(url, headers=None, timeout=None, params=None, json=None, **kw):
     path, filters = _parse(url, params)
     CALLS.append(("DELETE", path))
     rows = DB.get(path, [])
-    gone = [r for r in rows if _match(r, filters)]
+    gone = [r for r in rows if _match(_with_defaults(path, r), filters)]
     DB[path] = [r for r in rows if r not in gone]
     return Resp(copy.deepcopy(gone), 200)
 

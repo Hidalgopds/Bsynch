@@ -42,7 +42,14 @@ footer{text-align:center;padding:16px;font-size:12px;color:#566275}
   <h1>ERP Home</h1>
   <p class="sub">Companies that use the ERP. Open one to see its Field Log, Material Manager, Timesheet, Dashboard, QC and Check-in.</p>
   <div class="grid" id="grid"><p class="sub">Loading&hellip;</p></div>
-  <p class="note" id="note" hidden>Companies marked <b>Available soon</b> open once the ERP screens keep each company's data apart. Until then they would show TDG's data, so they stay closed.</p>
+  <p class="note" id="note" hidden>Companies marked <b>Waiting for approval</b> open once the platform owner approves them. <b>Paused</b> companies are closed until they are turned back on.</p>
+  <form id="add" class="note" hidden style="border-style:solid">
+    <b>Add a client company</b><br>
+    <label for="coName">Company name</label><br>
+    <input id="coName" maxlength="80" required style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;width:100%;max-width:360px;margin:6px 0">
+    <button type="submit" style="padding:8px 14px;border:0;border-radius:8px;background:#0f766e;color:#fff;font-weight:700;cursor:pointer">Add company</button>
+    <span id="addMsg" role="status" style="margin-left:8px"></span>
+  </form>
 </main>
 <footer>BSynch &middot; ERP</footer>
 <script>
@@ -53,17 +60,30 @@ fetch('/api/erp-hub', {credentials: 'same-origin'}).then(function(r){ return r.j
   document.getElementById('grid').innerHTML = d.companies.map(function(c){
     var tags = (c.is_demo ? '<span class="tag test">Test</span>' : '') +
                (c.slug === d.current && c.ready ? '<span class="tag cur">Last opened</span>' : '') +
-               (c.ready ? '<span class="tag">Open</span>' : '<span class="tag test">Available soon</span>');
+               (c.ready ? '<span class="tag">Open</span>' : '<span class="tag test">' + (c.status === 'pending' ? 'Waiting for approval' : 'Paused') + '</span>');
     if (!c.ready) locked = true;
     var inner = '<div class="ic" aria-hidden="true">&#127959;&#65039;</div><b>' + esc(c.name) + '</b>' +
                 '<span>Field Log, Material Manager, Timesheet, Dashboard, QC and Check-in.</span><div class="tags">' + tags + '</div>';
     return c.ready ? '<a class="co" href="/erp-hub/' + encodeURIComponent(c.slug) + '">' + inner + '</a>'
                    : '<div class="co locked" aria-disabled="true">' + inner + '</div>';
-  }).join('') +
+  }).join('') + (d.consultant ? '' :
   '<a class="co" href="/platform?hub=erp"><div class="ic" aria-hidden="true" style="background:#fee2e2">&#128737;&#65039;</div><b>Platform Admin</b>' +
-  '<span>Which companies use the ERP, turn it on or off, add companies. Only you see this.</span></a>';
+  '<span>Which companies use the ERP, turn it on or off, add companies. Only you see this.</span></a>');
   document.getElementById('note').hidden = !locked;
+  document.getElementById('add').hidden = !d.can_add;
 }).catch(function(){ document.getElementById('grid').textContent = 'Connection error. Refresh the page.'; });
+document.getElementById('add').addEventListener('submit', function(e){
+  e.preventDefault();
+  var msg = document.getElementById('addMsg');
+  msg.textContent = 'Saving…';
+  fetch('/api/erp-hub/companies', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name: document.getElementById('coName').value})})
+    .then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) { msg.textContent = d.error || 'Could not save'; return; }
+      msg.textContent = d.status === 'pending' ? 'Saved. It opens once the owner approves it.' : 'Saved.';
+      setTimeout(function(){ location.reload(); }, 1200);
+    }).catch(function(){ msg.textContent = 'Connection error.'; });
+});
 </script>
 </body>
 </html>

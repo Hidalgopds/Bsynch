@@ -26,6 +26,64 @@ _HTTP.mount("http://", _HTTPAdapter(pool_connections=5, pool_maxsize=10))
 if requests.get is requests.api.get:  # tests swap these for fakes before importing the app
     requests.get, requests.post, requests.patch, requests.put, requests.delete = (
         _HTTP.get, _HTTP.post, _HTTP.patch, _HTTP.put, _HTTP.delete)
+
+
+# ── ERP multi-company (step 2): every call to an ERP table on the main database is limited to the
+# caller's ERP company, in one place, so no ERP route can forget it. Reads/edits/archives get
+# company=eq.<company>; new rows get company set by the server (never the one the page sends).
+# The company comes from _erp_company() (defined with the ERP Home). Outside a request (background
+# threads) nothing is added; a job that must touch every company loops with _erp_as(company).
+_ERP_TABLES = ("workers", "checkins", "attendance_reports", "safety_meetings", "daily_log", "inventory_items",
+               "unit_issues", "unit_issue_history", "project_units", "unit_materials", "unit_material_history",
+               "sent_units", "material_requests", "material_documents", "purchase_orders", "suppliers", "facturas",
+               "contacts", "notifications", "notification_reads", "worker_locations", "worker_location_history")
+_ERP_TABLE_RE = re.compile(r"/rest/v1/(?:" + "|".join(_ERP_TABLES) + r")(?=[?/#]|$)")
+
+
+def _erp_scope_company():
+    from flask import has_request_context, g
+    if not has_request_context() or getattr(g, "erp_unscoped", False):
+        return None
+    co = getattr(g, "erp_company_override", None)
+    if co:
+        return co
+    if getattr(g, "_erp_co_busy", False):  # _erp_company() itself never reads ERP tables; guard anyway
+        return None
+    if not hasattr(g, "_erp_co"):
+        g._erp_co_busy = True
+        try:
+            g._erp_co = _erp_company()
+        finally:
+            g._erp_co_busy = False
+    return g._erp_co
+
+
+def _erp_scoped(fn, method):
+    def call(url, *a, **kw):
+        if isinstance(url, str) and _ERP_TABLE_RE.search(url) and url.startswith(_MASTER_URL or "\0"):
+            co = _erp_scope_company()
+            if co:
+                if method in ("get", "patch", "delete"):
+                    url += ("&" if "?" in url else "?") + "company=eq." + requests.utils.quote(co, safe="")
+                body = kw.get("json")
+                if method in ("post", "put", "patch") and body is not None:
+                    rows = body if isinstance(body, list) else [body]
+                    for r in rows:
+                        if isinstance(r, dict):
+                            if method == "patch":
+                                r.pop("company", None)  # a row never moves to another company
+                            else:
+                                r["company"] = co
+        return fn(url, *a, **kw)
+    call.__wrapped__ = fn
+    return call
+
+
+if not getattr(requests.get, "_erp_scoped", False):
+    for _m in ("get", "post", "patch", "put", "delete"):
+        _w = _erp_scoped(getattr(requests, _m), _m)
+        _w._erp_scoped = True
+        setattr(requests, _m, _w)
 import bcrypt
 try:
     import anthropic as _anthropic
@@ -145,6 +203,8 @@ def _verify_caller_is_admin(name):
         _erp_report(request.path)
     if not name:
         return False
+    if signed and _is_erp_consultant(signed) and _erp_company() in _erp_consultant_companies(signed):
+        return True  # an ERP consultant administers the ERP of the company they are working in
     r = requests.get(
         f"{sb_url()}/rest/v1/app_users"
         f"?name=eq.{requests.utils.quote(str(name))}"
@@ -2791,7 +2851,11 @@ _ERP_SELF_ROUTES = {("PATCH", "/api/contractor/profile"), ("PATCH", "/api/contra
 
 def _erp_role(name):
     u = _auth_user_row(name, "name,role,approved") or {}
-    return (u.get("role") or "").lower() if u.get("approved") is not False else ""
+    if u.get("approved") is False:
+        return ""
+    if name and name == _session_user() and _is_erp_consultant(name) and _erp_company() in _erp_consultant_companies(name):
+        return "admin"  # an ERP consultant runs the ERP of the companies they hold (and only those)
+    return (u.get("role") or "").lower()
 
 
 def _erp_access_denied(p, who):
@@ -4064,12 +4128,24 @@ def admin_fix_periods():
 WORKERS_TABLE = "workers"
 SM_TABLE = "safety_meetings"
 
+def _erp_people_q():
+    """ERP people (crews, leads) are accounts in app_users. Limits a query to the caller's ERP company:
+    TDG keeps its accounts with no company (as before); any other company's people carry its slug in
+    contractor_company. Empty outside a request or on a dedicated client database."""
+    co = _erp_scope_company() if sb_url() == _MASTER_URL else None
+    if not co:
+        return ""
+    if co == ERP_DEFAULT_COMPANY:
+        return f"&or=(contractor_company.is.null,contractor_company.eq.{co})"
+    return "&contractor_company=eq." + requests.utils.quote(co, safe="")
+
+
 @app.route("/api/workers", methods=["GET"])
 def get_workers():
     """Pull worker list from app_users (approved accounts only)."""
     r = requests.get(
         f"{sb_url()}/rest/v1/app_users"
-        f"?approved=eq.true&select=name,role&order=name.asc&limit=200",
+        f"?approved=eq.true&select=name,role&order=name.asc&limit=200" + _erp_people_q(),
         headers=sb_headers()
     )
     rows = r.json() if r.ok else []
@@ -4709,10 +4785,24 @@ _SEC5_PREFIXES = {'ELECTRICAL','BATTERY CABINETS','IOs/POWER CABINETS',
 INT_ORDERED = [ap for ap in ORDERED_TRADES
                if ' > ' in ap and ap.split(' > ')[0].strip() in _SEC5_PREFIXES]
 
+def _erp_rpc(fn):
+    """The log summaries, for the caller's ERP company only: erp_<fn>(p_company) from
+    migrations/erp_consultants.sql. Until that SQL is in, TDG falls back to the old all-rows function
+    and any other company gets nothing (never another company's log)."""
+    co = _erp_scope_company() if sb_url() == _MASTER_URL else None
+    if not co:
+        return requests.get(f"{sb_url()}/rest/v1/rpc/{fn}", headers=sb_headers())
+    r = requests.get(f"{sb_url()}/rest/v1/rpc/erp_{fn.replace('get_', '')}?p_company={requests.utils.quote(co, safe='')}",
+                     headers=sb_headers())
+    if r.ok or co != ERP_DEFAULT_COMPANY:
+        return r
+    return requests.get(f"{sb_url()}/rest/v1/rpc/{fn}", headers=sb_headers())
+
+
 @app.route("/api/urgency-report")
 def urgency_report():
     # 1. Internal job numbers per position
-    internal_job_resp = requests.get(f"{sb_url()}/rest/v1/rpc/get_latest_internal_job_nos", headers=sb_headers())
+    internal_job_resp = _erp_rpc("get_latest_internal_job_nos")
     internal_job_map = {}
     for r in (internal_job_resp.json() if internal_job_resp.ok else []):
         pos = r.get("position",""); job_no = r.get("internal_job_no","")
@@ -4802,10 +4892,7 @@ def urgency_report():
 @app.route("/all-internal-job-nos")
 def all_internal_job_nos():
     """Return latest Internal Job No per unit position via RPC (DISTINCT ON — no limit truncation)."""
-    resp = requests.get(
-        f"{sb_url()}/rest/v1/rpc/get_latest_internal_job_nos",
-        headers=sb_headers()
-    )
+    resp = _erp_rpc("get_latest_internal_job_nos")
     records = resp.json() if resp.ok else []
     result = {}
     for r in records:
@@ -4819,10 +4906,7 @@ def all_internal_job_nos():
 def all_progress():
     # Use RPC function (DISTINCT ON) — returns exactly one row per (position, area_phase),
     # most recent. No limit/truncation issues regardless of DB size.
-    resp = requests.get(
-        f"{sb_url()}/rest/v1/rpc/get_latest_progress",
-        headers=sb_headers()
-    )
+    resp = _erp_rpc("get_latest_progress")
     records = resp.json() if resp.ok else []
     latest = {}
     for r in records:
@@ -4927,7 +5011,7 @@ def notify_leads_attendance(worker_name, att_type, report_date, return_date, rea
             f"{sb_url()}/rest/v1/app_users"
             f"?select=name,email,role"
             f"&role=in.(lead,admin,supervisor,boss)"
-            f"&email=not.is.null&limit=50",
+            f"&email=not.is.null&limit=50" + _erp_people_q(),
             headers=sb_headers()
         )
         leads = [u for u in (resp.json() if resp.ok else []) if u.get("email")]
@@ -6181,7 +6265,7 @@ def set_pin():
         return jsonify({"error": "Too many tries. Wait 15 minutes."}), 429
     _ip_fail("set-pin")
     chk = requests.get(
-        f"{sb_url()}/rest/v1/app_users?pin={_pin_in(pin)}&select=name&limit=1",
+        f"{sb_url()}/rest/v1/app_users?pin={_pin_in(pin)}&select=name&limit=1" + _erp_people_q(),
         headers=sb_headers()
     )
     taken = [r for r in (chk.json() if chk.ok else []) if r.get("name") != name]
@@ -6369,7 +6453,7 @@ def settings_page():
 # ── App Users CRUD ───────────────────────────────────────────────
 @app.route("/api/users", methods=["GET"])
 def list_users():
-    url = f"{sb_url()}/rest/v1/app_users?order=name.asc&select=name,role,pin,email,phone,led_by,company&limit=200"
+    url = f"{sb_url()}/rest/v1/app_users?order=name.asc&select=name,role,pin,email,phone,led_by,company&limit=200" + _erp_people_q()
     r = requests.get(url, headers=sb_headers(), timeout=8)
     rows = r.json() if r.ok else []
     # Mask pin
@@ -6384,10 +6468,10 @@ def get_team_members():
     lead = request.args.get("lead","").strip()
     if not lead:
         # Boss/admin: return all with led_by populated
-        url = f"{sb_url()}/rest/v1/app_users?led_by=not.is.null&order=led_by.asc,name.asc&select=name,role,led_by&limit=200"
+        url = f"{sb_url()}/rest/v1/app_users?led_by=not.is.null&order=led_by.asc,name.asc&select=name,role,led_by&limit=200" + _erp_people_q()
     else:
         url = (f"{sb_url()}/rest/v1/app_users"
-               f"?led_by=eq.{requests.utils.quote(lead)}&order=name.asc&select=name,role,led_by&limit=200")
+               f"?led_by=eq.{requests.utils.quote(lead)}&order=name.asc&select=name,role,led_by&limit=200" + _erp_people_q())
     r = requests.get(url, headers=sb_headers(), timeout=8)
     return jsonify(r.json() if r.ok else [])
 
@@ -6405,6 +6489,10 @@ def create_user():
                "email": data.get("email") or None,
                "phone": data.get("phone") or None,
                "company": data.get("company") or "Meridian Structural Group"}
+    co = _erp_scope_company() if sb_url() == _MASTER_URL else None
+    if co and co != ERP_DEFAULT_COMPANY:
+        payload["contractor_company"] = co  # the new person belongs to this ERP company
+        payload["company"] = data.get("company") or ERP_COMPANIES.get(co) or co
     if data.get("pin"):
         payload["pin"] = _pin_hash(data["pin"])
     _audit("user.create", name, {"role": role})
@@ -6436,7 +6524,7 @@ def update_user_by_name(name):
         return jsonify({"ok": False, "error": "nothing to update"}), 400
     _audit("user.edit", name, {k: ("***" if k == "pin" else v) for k, v in payload.items()})
     r = requests.patch(
-        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}",
+        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}" + _erp_people_q(),
         headers={**sb_headers(), "Prefer": "return=representation"},
         json=payload
     )
@@ -6457,7 +6545,7 @@ def delete_user_by_name(name):
         return jsonify({"ok": False, "error": "Unauthorized"}), 403
     _audit("user.delete", name)
     r = requests.delete(
-        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}",
+        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}" + _erp_people_q(),
         headers=sb_headers()
     )
     return jsonify({"ok": r.ok})
@@ -6470,7 +6558,7 @@ def set_consent():
         return jsonify({"ok": False, "error": "name required"}), 400
     import datetime as dt
     r = requests.patch(
-        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}",
+        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}" + _erp_people_q(),
         headers={**sb_headers(), "Prefer": "return=representation"},
         json={"consented_at": dt.datetime.utcnow().isoformat()}
     )
@@ -6521,15 +6609,30 @@ def list_contacts():
         f"{sb_url()}/rest/v1/{CONTACTS_TABLE}?order=name.asc&limit=200",
         headers=sb_headers()
     )
-    return jsonify(_erp_live(r.json()) if r.ok else [])
+    return jsonify([_contact_out(c) for c in _erp_live(r.json())] if r.ok else [])
+
+
+# contacts.company is the ERP company that owns the row (multi-company). The contact's own firm, which
+# the screen still calls "company", is kept in contacts.organization (migrations/erp_consultants.sql).
+def _contact_in(data):
+    allowed = ["name", "role", "phone", "email", "notes"]
+    payload = {k: data[k] for k in allowed if k in data}
+    if "company" in data or "organization" in data:
+        payload["organization"] = data.get("organization", data.get("company"))
+    return payload
+
+
+def _contact_out(c):
+    c = dict(c)
+    c["company"] = c.pop("organization", None) or ""
+    return c
 
 @app.route("/api/contacts", methods=["POST"])
 def create_contact():
     data = request.get_json() or {}
     if not data.get("name", "").strip():
         return jsonify({"ok": False, "error": "name required"}), 400
-    allowed = ["name", "company", "role", "phone", "email", "notes"]
-    payload = {k: data[k] for k in allowed if k in data}
+    payload = _contact_in(data)
     r = requests.post(
         f"{sb_url()}/rest/v1/{CONTACTS_TABLE}",
         headers={**sb_headers(), "Prefer": "return=representation"},
@@ -6540,8 +6643,7 @@ def create_contact():
 @app.route("/api/contacts/<contact_id>", methods=["PATCH"])
 def update_contact(contact_id):
     data = request.get_json() or {}
-    allowed = ["name", "company", "role", "phone", "email", "notes"]
-    payload = {k: data[k] for k in allowed if k in data}
+    payload = _contact_in(data)
     if not payload:
         return jsonify({"ok": False, "error": "nothing to update"}), 400
     r = requests.patch(
@@ -6599,6 +6701,25 @@ def checkins_week():
 # ═══════════════════════════════════════════════════════════════════
 @app.route("/api/auto-checkout", methods=["POST"])
 def auto_checkout():
+    """The daily job runs once per ERP company (each one only sees its own crews). An admin signed in
+    runs it only for the company they are working in."""
+    from flask import g
+    if CRON_SECRET and _hmac.compare_digest(request.headers.get("X-Admin-Secret", "") or request.args.get("key", ""), CRON_SECRET):
+        companies = list(ERP_COMPANIES) or [ERP_DEFAULT_COMPANY]
+    else:
+        companies = [_erp_company()]
+    out = {"ok": True, "auto_checked_out": 0, "auto_marked_absent": 0, "absent_workers": [], "companies": {}}
+    for co in companies:
+        with _erp_as(co):
+            one = _auto_checkout_one().get_json()
+        out["companies"][co] = {k: one[k] for k in ("auto_checked_out", "auto_marked_absent")}
+        out["auto_checked_out"] += one["auto_checked_out"]
+        out["auto_marked_absent"] += one["auto_marked_absent"]
+        out["absent_workers"] += one["absent_workers"]
+    return jsonify(out)
+
+
+def _auto_checkout_one():
     """6:15 PM daily job:
        1. Check out anyone still clocked in (logs 6:00 PM checkout).
        2. Mark as absent anyone with NO check-in record at all today.
@@ -6682,7 +6803,7 @@ def checkin_by_pin():
 
     # Find worker with this PIN — look in app_users first, fall back to workers table
     r = requests.get(
-        f"{sb_url()}/rest/v1/app_users?pin={_pin_in(pin)}&approved=eq.true&select=name&limit=1",
+        f"{sb_url()}/rest/v1/app_users?pin={_pin_in(pin)}&approved=eq.true&select=name&limit=1" + _erp_people_q(),
         headers=sb_headers()
     )
     rows = r.json() if r.ok else []
@@ -6781,7 +6902,7 @@ def get_contractor_profile():
         return jsonify({"ok": False, "error": "name required"}), 400
     r = requests.get(
         f"{sb_url()}/rest/v1/app_users"
-        f"?name=eq.{requests.utils.quote(name)}&select=name,pin,company&limit=1",
+        f"?name=eq.{requests.utils.quote(name)}&select=name,pin,company&limit=1" + _erp_people_q(),
         headers=sb_headers()
     )
     rows = r.json() if r.ok else []
@@ -6801,7 +6922,7 @@ def update_contractor_profile():
     if not name:
         return jsonify({"ok": False, "error": "name required"}), 400
     r = requests.patch(
-        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}",
+        f"{sb_url()}/rest/v1/app_users?name=eq.{requests.utils.quote(name)}" + _erp_people_q(),
         headers={**sb_headers(), "Prefer": "return=minimal"},
         json={"company": company}
     )
@@ -12735,6 +12856,9 @@ def _saas_scope_guard():
     co = _saas_client_company()
     if not co:
         return None
+    # A client company that bought the ERP reaches the ERP screens (each call limited to its company)
+    if _erp_open_for_client(co) and not _demo_viewer_company() and _erp_client_path(p):
+        return None
     # Demo companies (reviewers, sales demos) also get the preview pages of the other hubs. Those pages
     # only list example companies and never open the ERP screens, which still show TDG's real data.
     if p in _DEMO_PREVIEW_EXACT or p.startswith(_DEMO_PREVIEW_PREFIX):
@@ -12745,6 +12869,23 @@ def _saas_scope_guard():
     if p.startswith("/api/"):
         return jsonify({"ok": False, "error": "Not part of your plan"}), 403
     return redirect("/contractor-hub")
+
+
+def _erp_open_for_client(co):
+    """The ERP is not sold self-serve yet (SAAS_HUBS_READY): a client company gets it when the ERP hub is
+    on for it (Platform Admin) and an ERP consultant works with it, or once the ERP is sold to everyone."""
+    if not (ERP_SEPARATED and co in ERP_COMPANIES):
+        return False
+    return "erp" in SAAS_HUBS_READY or any(co in (v or []) for v in _erp_consultants().values())
+
+
+def _erp_client_path(p):
+    """ERP screens and APIs: anything that is not another hub's or the platform's."""
+    other = ("/contractor", "/api/contractor/", "/homelab", "/api/homelab", "/hermaniland", "/api/hermaniland", "/games",
+             "/marketing", "/api/marketing", "/storefront", "/api/storefront", "/print3d", "/api/print3d", "/platform",
+             "/api/platform", "/api/users", "/admin", "/api/admin", "/migrate", "/api/config/", "/api/ops-settings", "/hub/",
+             "/api/hub/")
+    return not any(p == o.rstrip("/") or p.startswith(o) for o in other)
 
 
 _DEMO_PREVIEW_EXACT = {"/storefront-hub"}
@@ -12775,7 +12916,11 @@ def saas_my_hubs():
                         "tiles": ["contractor", "settings"] + extra,
                         "links": {h: f"/hub/{h}" for h in extra}})
     if co:
-        return jsonify({"ok": True, "client": True, "tiles": ["contractor", "settings"], "company": co})
+        hubs = (CONTRACTOR_COMPANIES.info(co) or ERP_COMPANIES.info(co) or {}).get("hubs") or []
+        tiles = [h for h in ("contractor", "erp") if h in hubs and (h != "erp" or _erp_open_for_client(co))] or ["contractor"]
+        return jsonify({"ok": True, "client": True, "tiles": tiles + ["settings"], "company": co})
+    if _session_user() and _is_erp_consultant() and not _is_platform_owner():
+        return jsonify({"ok": True, "client": True, "consultant": True, "tiles": ["erp", "settings"]})
     # Hubs still being built (Storefront) show only to platform operators
     preview = []
     if _session_user() and _is_platform_operator():
@@ -12854,32 +12999,82 @@ def _settings_cards(name):
 
 
 # ── ERP Home: the ERP tile lists the companies that use the ERP; each one opens the ERP screens ──
-# Until the ERP screens filter by company (ERP step 2, see docs/areas/erp.md) only the default company
-# (TDG, which owns all ERP data so far) can be opened: any other would show TDG's data.
-ERP_SEPARATED = False  # the ERP conversation sets True when every ERP route reads/writes by company
+# ERP step 2 (2026-12-18): every call to an ERP table is limited to _erp_company() in one place
+# (_erp_scoped, top of this file), so any active ERP company can be opened.
+ERP_SEPARATED = True
+
+
+# ── ERP consultants (owner's decision, 2026-12-18): a person who works inside several client companies'
+# ERP. The owner assigns companies to them (Platform Admin); they can also register a new ERP company,
+# which waits as "pending" until the owner approves it. They get ERP admin powers only inside the
+# companies they hold, and nothing else: no Platform Admin, billing, Contractor, Home Lab, Marketing,
+# Storefront or 3D Print, no global user list and no global settings. Stored in app_config.
+def _erp_consultants():
+    v = _ct_config("erp_consultants", {}) or {}
+    return v if isinstance(v, dict) else {}
+
+
+def _erp_consultant_companies(name=None):
+    name = name if name is not None else (_session_user() or "")
+    if not name:
+        return []
+    return [c for c in (_erp_consultants().get(name) or []) if isinstance(c, str)]
+
+
+def _is_erp_consultant(name=None):
+    return bool((name if name is not None else _session_user())) and \
+        (name if name is not None else _session_user()) in _erp_consultants()
 
 
 def _erp_company():
-    """The ERP company the signed-in person is working in. The owner picks it on the ERP Home; everyone
-    else works in their own company (today: TDG). ERP routes use this once they filter by company."""
+    """The ERP company the signed-in person is working in. The owner picks any on the ERP Home, a
+    consultant picks one of theirs; everyone else works in their own company (default: TDG)."""
     name = _session_user() or (session.get("uid") or "").strip()
     picked = session.get("erp_company")
-    if name and picked in ERP_COMPANIES and _is_platform_owner():
-        return picked
+    if name and picked and picked in ERP_COMPANIES:
+        if _is_platform_owner() or picked in _erp_consultant_companies(_session_user()):
+            return picked
+    if name and _session_user() and _is_erp_consultant(name):
+        mine = [c for c in _erp_consultant_companies(name) if c in ERP_COMPANIES]
+        return mine[0] if mine else "-none-"  # a consultant with no company sees nothing
     u = _auth_user_row(name, "contractor_company") if name else None
     co = (u or {}).get("contractor_company")
     return co if co in ERP_COMPANIES else ERP_DEFAULT_COMPANY
 
 
-def _erp_hub_list():
-    r = requests.get(f"{_MASTER_URL}/rest/v1/contractor_companies?status=in.(active,paused)&select=slug,name,status,is_demo,hubs"
+class _erp_as:
+    """with _erp_as("tdg"): ...  ERP calls inside work on that company (jobs that loop every company)."""
+    def __init__(self, company):
+        self.company = company
+
+    def __enter__(self):
+        from flask import g
+        self.prev = getattr(g, "erp_company_override", None)
+        g.erp_company_override = self.company
+        return self
+
+    def __exit__(self, *exc):
+        from flask import g
+        g.erp_company_override = self.prev
+        return False
+
+
+def _erp_hub_list(statuses="active,paused"):
+    r = requests.get(f"{_MASTER_URL}/rest/v1/contractor_companies?status=in.({statuses})&select=slug,name,status,is_demo,hubs"
                      f"&order=name.asc", headers=_master_hdr(), timeout=8)
     rows = [c for c in (r.json() if r.ok else []) if "erp" in (c.get("hubs") or [])]
     if not any(c["slug"] == ERP_DEFAULT_COMPANY for c in rows):
         rows.insert(0, {"slug": ERP_DEFAULT_COMPANY, "name": ERP_COMPANIES.get(ERP_DEFAULT_COMPANY), "status": "active"})
     for c in rows:
         c["ready"] = c["slug"] == ERP_DEFAULT_COMPANY or (ERP_SEPARATED and c.get("status") == "active")
+    if not _is_platform_owner():
+        mine = set(_erp_consultant_companies())
+        rows = [c for c in rows if c["slug"] in mine]
     return rows
+
+
+def _erp_hub_viewer():
+    return _is_platform_owner() or _is_erp_consultant()
 
 
 @app.route("/erp-hub")
@@ -12888,7 +13083,7 @@ def erp_hub():
         return redirect("/login?next=/erp-hub")
     if not _client_can_access_module("erp"):
         return redirect("/home")
-    if not _is_platform_owner():
+    if not _erp_hub_viewer():
         # Everyone else has one ERP company: straight in
         session["erp_company"] = _erp_company()
         return redirect("/erp")
@@ -12897,15 +13092,114 @@ def erp_hub():
 
 @app.route("/api/erp-hub", methods=["GET"])
 def erp_hub_api():
+    if not _erp_hub_viewer():
+        return jsonify({"ok": False, "error": "Platform owner only."}), 403
+    rows = _erp_hub_list("active,paused,pending" if _is_erp_consultant() and not _is_platform_owner() else "active,paused")
+    return jsonify({"ok": True, "companies": rows, "current": _erp_company(),
+                    "consultant": _is_erp_consultant() and not _is_platform_owner(), "can_add": True})
+
+
+@app.route("/api/erp-hub/companies", methods=["POST"])
+def erp_hub_add_company():
+    """A consultant (or the owner) registers a new ERP client company. A consultant's company waits as
+    "pending" until the owner approves it in Platform Admin (the usual sign-up review)."""
+    if not _erp_hub_viewer():
+        return jsonify({"ok": False, "error": "not allowed"}), 403
+    data = request.get_json() or {}
+    name = re.sub(r"\s+", " ", str(data.get("name") or "")).strip()[:80]
+    slug = str(data.get("slug") or "").strip().lower() or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30]
+    if not name:
+        return jsonify({"ok": False, "error": "Company name required"}), 400
+    if not _COMPANY_SLUG.fullmatch(slug) or slug in _RESERVED_SLUGS:
+        return jsonify({"ok": False, "error": "Short id: 2-30 lowercase letters, numbers or dashes, starting with a letter"}), 400
+    if slug in CONTRACTOR_COMPANIES or slug in ERP_COMPANIES or _saas_row(slug, "slug"):
+        return jsonify({"ok": False, "error": "That id is already taken"}), 409
+    me = _session_user()
+    owner = _is_platform_owner()
+    u = _auth_user_row(me, "name,email") or {}
+    contact = str(data.get("contact_name") or "").strip()[:80] or None
+    r = requests.post(f"{_MASTER_URL}/rest/v1/contractor_companies",
+                      json={"slug": slug, "name": name, "status": "active" if owner else "pending", "hubs": ["erp"],
+                            "is_demo": False, "created_by": me, "billing_status": "none",
+                            "contact_name": contact or me, "contact_email": u.get("email") or None,
+                            "review_note": None if owner else f"ERP company registered by consultant {me}"},
+                      headers={**_master_hdr(), "Prefer": "return=minimal"}, timeout=8)
+    if not r.ok:
+        return jsonify({"ok": False, "error": "Could not save the company"}), 502
+    if _is_erp_consultant(me):
+        allc = _erp_consultants()
+        allc[me] = sorted(set((allc.get(me) or []) + [slug]))
+        _ct_set_config("erp_consultants", allc)
+    for reg in (ERP_COMPANIES, CONTRACTOR_COMPANIES):
+        try:
+            reg.reload()
+        except Exception:
+            pass
+    _audit("erp.company_registered", slug, {"name": name, "pending": not owner})
+    return jsonify({"ok": True, "slug": slug, "name": name, "status": "active" if owner else "pending"})
+
+
+@app.route("/api/platform/erp-consultants", methods=["GET", "POST"])
+def platform_erp_consultants():
+    """Owner only: who is an ERP consultant and which companies each one holds."""
     if not _is_platform_owner():
         return jsonify({"ok": False, "error": "Platform owner only."}), 403
-    return jsonify({"ok": True, "companies": _erp_hub_list(), "current": session.get("erp_company") or ERP_DEFAULT_COMPANY})
+    allc = _erp_consultants()
+    if request.method == "GET":
+        return jsonify({"ok": True, "consultants": allc})
+    data = request.get_json() or {}
+    name = " ".join(str(data.get("name") or "").split())[:80]
+    if not name or not _auth_user_row(name, "name"):
+        return jsonify({"ok": False, "error": "That person has no account"}), 404
+    if _ct_is_owner_account(_auth_user_row(name, "username,email") or {}):
+        return jsonify({"ok": False, "error": "The owner account is not a consultant"}), 400
+    if data.get("remove"):
+        allc.pop(name, None)
+        _ct_set_config("erp_consultants", allc)
+        _audit("erp.consultant_removed", name)
+        return jsonify({"ok": True, "consultants": allc})
+    companies = sorted({str(c) for c in (data.get("companies") or []) if str(c) in ERP_COMPANIES or _saas_row(str(c), "slug")})
+    allc[name] = companies
+    _ct_set_config("erp_consultants", allc)
+    _audit("erp.consultant_set", name, {"companies": companies})
+    return jsonify({"ok": True, "consultants": allc})
+
+
+# Paths that belong to other hubs or to the whole platform: an ERP consultant never reaches them
+_ERP_CONSULTANT_BLOCKED = ("/contractor", "/api/contractor/", "/homelab", "/api/homelab", "/hermaniland", "/api/hermaniland",
+                           "/games", "/marketing", "/api/marketing", "/storefront", "/api/storefront", "/print3d", "/api/print3d",
+                           "/platform", "/api/platform", "/billing", "/api/billing", "/api/stripe", "/admin",
+                           "/api/admin", "/migrate", "/api/data", "/api/team-members", "/api/register", "/hub/", "/api/hub/")
+_ERP_CONSULTANT_ALLOWED = {"/api/users/has-pin", "/api/users/verify-pin", "/api/users/set-consent", "/contractor/account",
+                           "/api/contractor/account", "/api/contractor/profile", "/api/contractor/password"}
+_ERP_GLOBAL_WRITES = ("/api/config/", "/api/ops-settings")
+_ERP_NO_COMPANY_OK = ("/api/erp-hub", "/api/me/", "/api/auth/", "/api/login", "/api/logout", "/api/session-version")  # settings shared by every company: owner only for now
+
+
+@app.before_request
+def _erp_consultant_guard():
+    p = request.path
+    if p.startswith("/static/") or not _session_user() or not _is_erp_consultant() or _is_platform_owner():
+        return None
+    if p in _ERP_CONSULTANT_ALLOWED:
+        return None
+    blocked = any(p == b.rstrip("/") or p.startswith(b) for b in _ERP_CONSULTANT_BLOCKED)
+    if not blocked and request.method not in ("GET", "HEAD", "OPTIONS") and p.startswith(_ERP_GLOBAL_WRITES):
+        blocked = True
+    if not blocked and p.startswith("/api/") and not p.startswith(_ERP_NO_COMPANY_OK) and _erp_company() == "-none-":
+        blocked = True  # a consultant with no company yet only sees the ERP Home
+    if blocked:
+        if p.startswith("/api/"):
+            return jsonify({"ok": False, "error": "Not available for ERP consultants"}), 403
+        return redirect("/erp-hub")
+    return None
 
 
 @app.route("/erp-hub/<slug>")
 def erp_hub_open(slug):
-    """The owner opens one ERP company: remembered in the session, then the ERP screens."""
-    if not _is_platform_owner():
+    """The owner (any company) or a consultant (one of theirs) opens an ERP company: remembered in the
+    session, then the ERP screens."""
+    if not _erp_hub_viewer():
         return redirect("/erp-hub")
     company = next((c for c in _erp_hub_list() if c["slug"] == slug), None)
     if not company or not company["ready"]:
