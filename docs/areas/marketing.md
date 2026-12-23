@@ -65,6 +65,12 @@ Campañas, leads y herramientas de crecimiento. Hoy tiene: landing pública `/ma
   - Entregadas: 12 imágenes de los 3 anuncios (cotización a factura, cobros, equipo en campo) × ES/EN × feed 4:5 (1080×1350) y Stories 9:16 (1080×1920, con las franjas de arriba y abajo libres). Marca: BSynch al frente y "BSynch by Hidalgo Ops" al pie. Capturas reales con datos de prueba, el mismo precio que `/signup` y los mismos textos para Meta que `marketing/ads/2026-12-meta/README.md`.
   - Pendiente de decidir: las 6 imágenes de feed del 2026-12-06 siguen en `marketing/ads/2026-12-meta/` (repo público). Quitarlas del repo no las borra del historial de git.
 
+- **2026-12-23: el formulario de hidalgoops.com guarda sus leads aquí** (pedido del dueño, hecho desde la conversación de esa web).
+  - La web es estática (repo `hidalgo-ops`) y manda a `POST /api/public/marketing/lead`. `_mkt_site_cors` da permiso solo a `hidalgoops.com` y `www.hidalgoops.com`, solo en esa ruta y sin cookies. Mismo honeypot y límite por IP.
+  - El servidor marca `source = hidalgoops.com` según el origen. El aviso va al dueño y a `LEGAL_CONTACT`, con asunto "New Hidalgo Ops lead".
+  - La hora preferida y el tema van dentro de `message`: no hay columnas nuevas ni SQL.
+  - Pendiente: quitar los orígenes `http://` cuando el dominio tenga su certificado HTTPS.
+
 ## Decisiones
 - Videos: los hace Xavito. Marketing solo hace presentaciones e imágenes, fuera del repo.
 - Leads por empresa: los ven Managers y Leaders, no los Users comunes. Un lead tiene datos de clientes, y el técnico no necesita verlos.

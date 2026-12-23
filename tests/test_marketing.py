@@ -109,6 +109,38 @@ last = DB["marketing_leads"][-1]
 check("bad crew size dropped, status forced to new", last["crew_size"] == "" and last["status"] == "new")
 check("email body escapes what the visitor typed", "<script>" not in MAIL[-1]["html"])
 
+# ── the Hidalgo Ops website (another domain) posts to the same form ──
+SITE = "https://hidalgoops.com"
+_ACAO = "Access-Control-Allow-Origin"
+_kept = list(DB["marketing_leads"])
+A._ip_hits.clear()
+for o in (SITE, "https://www.hidalgoops.com", "http://hidalgoops.com"):
+    p = anon.options(URL, headers={"Origin": o, "Access-Control-Request-Method": "POST"})
+    check(f"browser pre-check passes for {o}", p.status_code == 200 and p.headers.get(_ACAO) == o
+          and "Content-Type" in p.headers.get("Access-Control-Allow-Headers", ""))
+for o in ("https://evil.example.com", "https://hidalgoops.com.evil.example.com", "null"):
+    p = anon.options(URL, headers={"Origin": o, "Access-Control-Request-Method": "POST"})
+    check(f"other origin gets no permission: {o}", _ACAO not in p.headers)
+r = anon.post(URL, json={"name": "Web Visitor", "phone": "281 555 0100", "message": "Best time: Morning", "source": "x"},
+              headers={"Origin": SITE})
+check("website lead saved and readable by the website", r.status_code == 200 and r.json["ok"] and r.headers.get(_ACAO) == SITE)
+check("no cookies allowed across sites", "Access-Control-Allow-Credentials" not in r.headers)
+check("website lead is marked with its source", DB["marketing_leads"][-1]["source"] == "hidalgoops.com")
+check("website lead mails the owner and the business mailbox",
+      set(MAIL[-1]["to"]) == {"owner@example.com", A.LEGAL_CONTACT.lower()} and "Hidalgo Ops lead" in MAIL[-1]["subject"])
+r = anon.post(URL, json={"name": ""}, headers={"Origin": SITE})
+check("website can read a validation error", r.status_code == 400 and r.headers.get(_ACAO) == SITE)
+_n = len(DB["marketing_leads"])
+r = anon.post(URL, json={"name": "Bot", "phone": "281 555 0100", "website": "x"}, headers={"Origin": SITE})
+check("trap field still works from the website", r.json["ok"] and len(DB["marketing_leads"]) == _n)
+for _ in range(12):
+    r = anon.post(URL, json={"name": ""}, headers={"Origin": SITE})
+check("per-IP limit applies and the website can read it", r.status_code == 429 and r.headers.get(_ACAO) == SITE)
+check("no other public address opens to the website",
+      _ACAO not in anon.options("/api/public/signup", headers={"Origin": SITE}).headers)
+DB["marketing_leads"][:] = _kept
+A._ip_hits.clear()
+
 check("name required", post_lead({"email": "a@example.com"}).status_code == 400)
 check("email or phone required", post_lead({"name": "No Contact"}).status_code == 400)
 check("bad email refused", post_lead({"name": "X", "email": "not-an-email"}).status_code == 400)

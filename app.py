@@ -545,6 +545,25 @@ MARKETING_LEAD_STATUSES = ("new", "contacted", "won", "lost")
 _MKT_LIMITS = {"name": 120, "company": 160, "email": 160, "phone": 40, "trade": 80, "crew_size": 20, "message": 2000}
 _MKT_CREW_SIZES = ("1-5", "6-15", "16-50", "50+")
 _MKT_EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# The Hidalgo Ops website is a static page on another domain: its contact form posts its leads here.
+# Only these exact origins, only this address, never with cookies. The http ones are there because
+# the domain still opens without HTTPS; drop them once its certificate is on.
+_MKT_SITE = "hidalgoops.com"
+_MKT_SITE_ORIGINS = {f"{p}://{h}{_MKT_SITE}" for p in ("https", "http") for h in ("", "www.")}
+
+
+@app.after_request
+def _mkt_site_cors(resp):
+    """Let the Hidalgo Ops website read the answer of the public lead form (errors and limits included)."""
+    if request.path == "/api/public/marketing/lead":
+        resp.headers.add("Vary", "Origin")
+        origin = request.headers.get("Origin", "")
+        if origin in _MKT_SITE_ORIGINS:
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Access-Control-Allow-Methods"] = "POST"
+            resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            resp.headers["Access-Control-Max-Age"] = "3600"
+    return resp
 
 
 def _mkt_clean(v, n):
@@ -559,10 +578,15 @@ def _mkt_notify(lead):
     rows = "".join(f"<tr><td style='padding:4px 10px;color:#566275'>{k}</td><td style='padding:4px 10px'>{_html_escape(lead.get(f))}</td></tr>"
                    for k, f in (("Name", "name"), ("Company", "company"), ("Email", "email"), ("Phone", "phone"),
                                 ("Trade", "trade"), ("Crew size", "crew_size"), ("Language", "lang"), ("Message", "message")))
-    html_body = (f"<p>New lead from the BSynch sales page.</p><table style='border-collapse:collapse'>{rows}</table>"
+    # Website leads also go to the business mailbox, the address that page shows
+    site = lead.get("source") == _MKT_SITE
+    box = (LEGAL_CONTACT or "").strip().lower()
+    to = [owner] + ([box] if site and box != owner and _MKT_EMAIL_RE.fullmatch(box) else [])
+    where, brand = (_MKT_SITE, "Hidalgo Ops") if site else ("the BSynch sales page", "BSynch")
+    html_body = (f"<p>New lead from {where}.</p><table style='border-collapse:collapse'>{rows}</table>"
                  f"<p>See all leads in Marketing.</p>")
     reply = [lead["email"]] if lead.get("email") else None
-    _ct_send_email([owner], [], f"New BSynch lead: {lead.get('name')}", html_body,
+    _ct_send_email(to, [], f"New {brand} lead: {lead.get('name')}", html_body,
                    reply_to=reply[0] if reply else None, from_name="BSynch")
 
 
@@ -596,6 +620,10 @@ def api_marketing_lead_create():
     lead, err = _mkt_validate(request.get_json(silent=True) or {})
     if err:
         return jsonify({"ok": False, "error": err}), 400
+    if request.headers.get("Origin", "") in _MKT_SITE_ORIGINS:
+        lead["source"] = _MKT_SITE
+    elif lead["source"] == _MKT_SITE:
+        lead["source"] = "landing"
     es = lead["lang"] == "es"
     r = requests.post(f"{sb_url()}/rest/v1/{MARKETING_LEADS_TABLE}", json=lead,
                       headers={**sb_headers(), "Prefer": "return=representation"}, timeout=8)
