@@ -114,11 +114,11 @@ SITE = "https://hidalgoops.com"
 _ACAO = "Access-Control-Allow-Origin"
 _kept = list(DB["marketing_leads"])
 A._ip_hits.clear()
-for o in (SITE, "https://www.hidalgoops.com", "http://hidalgoops.com"):
+for o in (SITE, "https://www.hidalgoops.com"):
     p = anon.options(URL, headers={"Origin": o, "Access-Control-Request-Method": "POST"})
     check(f"browser pre-check passes for {o}", p.status_code == 200 and p.headers.get(_ACAO) == o
           and "Content-Type" in p.headers.get("Access-Control-Allow-Headers", ""))
-for o in ("https://evil.example.com", "https://hidalgoops.com.evil.example.com", "null"):
+for o in ("http://hidalgoops.com", "https://evil.example.com", "https://hidalgoops.com.evil.example.com", "null"):
     p = anon.options(URL, headers={"Origin": o, "Access-Control-Request-Method": "POST"})
     check(f"other origin gets no permission: {o}", _ACAO not in p.headers)
 r = anon.post(URL, json={"name": "Web Visitor", "phone": "281 555 0100", "message": "Best time: Morning", "source": "x"},

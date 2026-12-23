@@ -69,7 +69,7 @@ Campañas, leads y herramientas de crecimiento. Hoy tiene: landing pública `/ma
   - La web es estática (repo `hidalgo-ops`) y manda a `POST /api/public/marketing/lead`. `_mkt_site_cors` da permiso solo a `hidalgoops.com` y `www.hidalgoops.com`, solo en esa ruta y sin cookies. Mismo honeypot y límite por IP.
   - El servidor marca `source = hidalgoops.com` según el origen. El aviso va al dueño y a `LEGAL_CONTACT`, con asunto "New Hidalgo Ops lead".
   - La hora preferida y el tema van dentro de `message`: no hay columnas nuevas ni SQL.
-  - Pendiente: quitar los orígenes `http://` cuando el dominio tenga su certificado HTTPS.
+  - Solo `https://`: el permiso temporal a `http://` se quitó el mismo día, al activar HTTPS en el dominio.
 
 ## Decisiones
 - Videos: los hace Xavito. Marketing solo hace presentaciones e imágenes, fuera del repo.

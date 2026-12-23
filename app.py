@@ -546,10 +546,9 @@ _MKT_LIMITS = {"name": 120, "company": 160, "email": 160, "phone": 40, "trade": 
 _MKT_CREW_SIZES = ("1-5", "6-15", "16-50", "50+")
 _MKT_EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # The Hidalgo Ops website is a static page on another domain: its contact form posts its leads here.
-# Only these exact origins, only this address, never with cookies. The http ones are there because
-# the domain still opens without HTTPS; drop them once its certificate is on.
+# Only these exact origins (HTTPS only), only this address, never with cookies.
 _MKT_SITE = "hidalgoops.com"
-_MKT_SITE_ORIGINS = {f"{p}://{h}{_MKT_SITE}" for p in ("https", "http") for h in ("", "www.")}
+_MKT_SITE_ORIGINS = {f"https://{_MKT_SITE}", f"https://www.{_MKT_SITE}"}
 
 
 @app.after_request
