@@ -216,6 +216,10 @@ check("card draft ends complete", room["status"] == "review" and all(all(t["squa
 A.HERMANILAND.pace = 0
 own, anon = as_user("owner@example.com"), client()
 check("the screen opens for anyone", anon.get("/hermaniland").status_code == 200)
+check("the owner's home shows the Hermaniland tile", "hermaniland" in own.get("/api/me/hubs").json["preview"])
+check("no one else's home shows it",
+      all("hermaniland" not in str(cl.get("/api/me/hubs").json) for cl in (anon, as_user("Hana"), as_user("Mia"), as_user("Newbie"))))
+check("the tile starts hidden", 'href="/hermaniland" class="tile" id="tile-hermaniland" style="display:none"' in own.get("/home").get_data(as_text=True))
 d = anon.get("/api/hermaniland/data").json
 check("data for the screen", len(d["players"]) == len(ALL) and d["coaches"] and d["formations"] and d["colors"])
 

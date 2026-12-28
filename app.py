@@ -12972,10 +12972,10 @@ def saas_my_hubs():
         return jsonify({"ok": True, "client": True, "tiles": tiles + ["settings"], "company": co})
     if _session_user() and _is_erp_consultant() and not _is_platform_owner():
         return jsonify({"ok": True, "client": True, "consultant": True, "tiles": ["erp", "settings"]})
-    # Hubs still being built (Storefront) show only to platform operators
+    # Hubs still being built (Storefront) and the family's game show only to platform operators
     preview = []
     if _session_user() and _is_platform_operator():
-        preview.append("storefront")
+        preview += ["storefront", "hermaniland"]
         if _is_platform_owner():
             preview.append("print3d")  # the owner's personal 3D Print hub
     return jsonify({"ok": True, "client": False, "tiles": None, "preview": preview})
