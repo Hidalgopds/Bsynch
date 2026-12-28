@@ -463,7 +463,7 @@ class Rooms:
             if t["ai"] and not t["sub"]:
                 t["mentality"] = "def" if level[t["id"]] < mean - 5 else "att" if level[t["id"]] > mean + 5 else "bal"
         cup = E.tournament(room["teams"], room["cfg"]["cup"], self.rng)
-        at, one = self.clock() + 5, SPEED[room["cfg"]["speed"]]
+        at, one = self.clock() + 8, SPEED[room["cfg"]["speed"]]
         for r in cup["rounds"]:
             r["start"], longest = at, one
             for m in r["matches"]:
