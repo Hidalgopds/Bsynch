@@ -1,9 +1,9 @@
-"""Hermaniland: the football draft game's data.
+"""Hermaniland: the football draft game.
 
-What the game uses (imported by app.py):
-- players.py: joins the four position lists and answers get_all_players() and searches.
-- players_gk.py, players_def.py, players_mid.py, players_fwd.py: the player lists by position.
-- data.py: coaches, formations and formation slots.
-
+- players_data.py: the players, one per line (this is the file to edit). players.py gives them their stats.
+- data.py: coaches and formations.
+- engine.py: football rules: chemistry, team strength, the computer's picks, matches, league and cup.
+- rooms.py: rooms, turns, clocks and what each person may do.
+The web routes and the saving to the database are in app.py ("Hermaniland" block); the screen is templates/hermaniland.html.
 archive/ holds older versions that nothing loads. See archive/README.md.
 """

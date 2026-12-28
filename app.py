@@ -15427,600 +15427,165 @@ def delete_all_job_steps(job_id):
     return jsonify({"ok": r.ok})
 
 
-# ── Hermaniland: Football Draft Game ──────────────────────────────────────────
-from hermaniland.players import get_all_players, get_players_by_position, search_players, get_stats
-from hermaniland.data import COACHES, FORMATIONS, FORMATION_SLOTS, POSITION_GROUP
+# ── Hermaniland: Football Draft Game (rules in hermaniland/, screen in templates/hermaniland.html) ──
+import json as _hm_json
+from hermaniland.data import COACHES as _HM_COACHES, FORMATIONS as _HM_FORMATIONS
+from hermaniland.players import ALL as _HM_PLAYERS
+from hermaniland.rooms import COLORS as _HM_COLORS, GameError as _HmError, Rooms as _HmRooms, summary as _hm_summary
 
-HERMANILAND_GAMES = {}
+_hm_pending, _hm_pending_lock = {}, _threading.Lock()  # rooms waiting to be saved: only the newest state of each
+_hm_wake = _threading.Event()
+_hm_state = {"thread": None, "off_until": 0, "purged": 0}
 
-def get_hermaniland_players_cached():
-    """Get all available players from position-based database (621 verified real players)"""
-    return get_all_players()
 
-def generate_hermaniland_room_code():
-    """Generate unique 4-char room code for Hermaniland"""
-    import random, string
+def _hm_db(method, path, body=None, prefer="return=minimal"):
+    """Always the main project: a game is not a client's business data. None if the database didn't answer well."""
+    if not _MASTER_URL or not _MASTER_KEY or _ptime.time() < _hm_state["off_until"]:
+        return None
+    h = {"apikey": _MASTER_KEY, "Authorization": f"Bearer {_MASTER_KEY}", "Content-Type": "application/json", "Prefer": prefer}
+    try:
+        kw = {"json": body} if body is not None else {}
+        r = getattr(requests, method)(f"{_MASTER_URL}/rest/v1/{path}", headers=h, timeout=6, **kw)
+    except Exception:
+        return None
+    if r.status_code == 404:  # migrations/hermaniland.sql has not been run: play from memory, look again later
+        _hm_state["off_until"] = _ptime.time() + 600
+    return r if r.ok else None
+
+
+def _hm_flush():
+    with _hm_pending_lock:
+        batch = list(_hm_pending.values())
+        _hm_pending.clear()
+    for row in batch:
+        _hm_db("post", "hermaniland_rooms?on_conflict=code", row, "resolution=merge-duplicates,return=minimal")
+    if batch and _ptime.time() - _hm_state["purged"] > 86400:  # rooms are temporary; results stay for good
+        _hm_state["purged"] = _ptime.time()
+        old = (datetime.utcnow() - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _hm_db("delete", f"hermaniland_rooms?updated_at=lt.{old}")
+
+
+def _hm_writer():
     while True:
-        code = ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
-        if code not in HERMANILAND_GAMES:
-            return code
+        _hm_wake.wait()
+        _hm_wake.clear()
+        try:
+            _hm_flush()
+        except Exception:
+            logging.exception("hermaniland: could not save")
+        _ptime.sleep(.5)
 
-def _hermaniland_random_formation_and_coach():
-    formation = random.choice(FORMATIONS)["name"]
-    coach = random.choice(COACHES)["name"]
-    return formation, coach
 
-def _hermaniland_all_team_setup_ready(room):
-    return all(p["formation"] and p["coach"] for p in room["participants"].values())
+def _hm_save(room):
+    row = {"code": room["code"], "status": room["status"], "state": _hm_json.loads(_hm_json.dumps(room)),
+           "updated_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
+    with _hm_pending_lock:
+        _hm_pending[room["code"]] = row
+    if app.config.get("TESTING"):
+        return _hm_flush()
+    if not _hm_state["thread"]:
+        _hm_state["thread"] = _threading.Thread(target=_hm_writer, daemon=True)
+        _hm_state["thread"].start()
+    _hm_wake.set()
+
+
+def _hm_load(code):
+    if _ip_limited("hm-miss", 40, 600):  # someone trying codes at random
+        return None
+    r = _hm_db("get", f"hermaniland_rooms?code=eq.{code}&status=neq.closed&select=state&limit=1")
+    rows = r.json() if r else []
+    if not rows:
+        _ip_fail("hm-miss")
+        return None
+    return rows[0]["state"]
+
+
+def _hm_finished(room):
+    """Only games created by the family are remembered. Anyone else's names are not kept."""
+    if room.get("scope"):
+        row = {"scope": room["scope"], **_hm_summary(room)}
+        if app.config.get("TESTING"):
+            _hm_db("post", "hermaniland_results", row)
+        else:
+            _threading.Thread(target=_hm_db, args=("post", "hermaniland_results", row), daemon=True).start()
+
+
+HERMANILAND = _HmRooms(load=_hm_load, save=_hm_save, finished=_hm_finished)
+
+
+def _hm_scope():
+    """The family of whoever is signed in ('main' = the owner's), or None for a visitor."""
+    co = _get_client_co()
+    if co:
+        return str(co.get("id")) if _hl_family_session() else None
+    return "main" if session.get("uid") and _hl_may_see_family() else None
+
+
+def _hm_body():
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
+
+
+def _hm_token():
+    return request.headers.get("X-Hermaniland-Token", "")
+
+
+@app.errorhandler(_HmError)
+def _hm_error(e):
+    return jsonify({"error": e.key}), e.status
+
 
 @app.route("/hermaniland")
 def hermaniland_hub():
-    """Public Hermaniland hub - football draft game"""
+    """Public: whoever has the link can play. It holds no family data."""
     return render_template("hermaniland.html")
 
-@app.route("/api/hermaniland/players")
-def get_hermaniland_players():
-    """Get all available players for draft (cached)"""
-    players = get_hermaniland_players_cached()
-    return jsonify({"players": players})
 
-@app.route("/api/hermaniland/coaches")
-def get_hermaniland_coaches():
-    """Get all available coaches"""
-    return jsonify({"coaches": COACHES})
+@app.route("/api/hermaniland/data")
+def hermaniland_data():
+    r = jsonify({"players": _HM_PLAYERS, "coaches": _HM_COACHES, "formations": _HM_FORMATIONS, "colors": _HM_COLORS})
+    r.headers["Cache-Control"] = "public, max-age=600"
+    return r
 
-@app.route("/api/hermaniland/formations")
-def get_hermaniland_formations():
-    """Get available formations"""
-    return jsonify({"formations": FORMATIONS})
 
-@app.route("/api/hermaniland/formation-slots")
-def get_hermaniland_formation_slots():
-    """Position-slot template per formation (e.g. GK, RB, CB, CB, LB, ...),
-    used to render the live lineup board as players get drafted."""
-    return jsonify({"slots": FORMATION_SLOTS, "position_group": POSITION_GROUP})
+@app.route("/api/hermaniland/rooms", methods=["POST"])
+def hermaniland_create():
+    if _ip_limited("hm-create", 40, 3600):
+        raise _HmError("slow_down", 429)
+    _ip_fail("hm-create")
+    room, me = HERMANILAND.create(_hm_body(), _hm_scope())
+    return jsonify({"code": room["code"], "token": me["token"]}), 201
 
-@app.route("/api/hermaniland/create-room", methods=["POST"])
-def create_hermaniland_room():
-    """Create a new Hermaniland game room"""
-    data = request.json
-    admin_name = data.get("admin_name", "Admin")
-    team_name = data.get("team_name", "Equipo 1")
-    num_players = int(data.get("num_players", 2))
-    ai_difficulty = data.get("ai_difficulty", "medium")
-    tournament_mode = data.get("tournament_mode", "round_robin")
-    time_per_pick = max(20, int(data.get("time_per_pick", 20)))  # Minimum 20 seconds
 
-    room_code = generate_hermaniland_room_code()
-    admin_id = str(uuid.uuid4())
+@app.route("/api/hermaniland/rooms/<code>/join", methods=["POST"])
+def hermaniland_join(code):
+    if _ip_limited("hm-join", 80, 3600):
+        raise _HmError("slow_down", 429)
+    _ip_fail("hm-join")
+    room, me = HERMANILAND.join(code, _hm_body(), _hm_token())
+    return jsonify({"code": room["code"], "token": me["token"]}), 201
 
-    # Get selection mode and narration options from request
-    selection_mode = data.get("selection_mode", "timed")  # timed or free_for_all
-    narration_duration = int(data.get("narration_duration", 0))  # 0-60 seconds
 
-    HERMANILAND_GAMES[room_code] = {
-        "code": room_code,
-        "admin_id": admin_id,
-        "admin_name": admin_name,
-        "status": "waiting",
-        "paused": False,
-        "num_players": num_players,
-        "ai_difficulty": ai_difficulty,
-        "tournament_mode": tournament_mode,
-        "time_per_pick": time_per_pick,
-        "selection_mode": selection_mode,
-        "narration_duration": min(60, max(0, narration_duration)),
-        "created_at": datetime.utcnow().isoformat(),
-        "participants": {
-            admin_id: {
-                "id": admin_id,
-                "name": admin_name,
-                "team_name": team_name,
-                "is_admin": True,
-                "is_ai": False,
-                "players": [],
-                "coach": None,
-                "formation": None,
-                "joined_at": datetime.utcnow().isoformat()
-            }
-        }
-    }
+@app.route("/api/hermaniland/rooms/<code>")
+def hermaniland_room(code):
+    return jsonify(HERMANILAND.look(code, _hm_token(), request.args.get("v")))
 
-    # If only 1 player selected, automatically add AI opponent
-    if num_players == 1:
-        ai_id = str(uuid.uuid4())
-        HERMANILAND_GAMES[room_code]["participants"][ai_id] = {
-            "id": ai_id,
-            "name": "AI " + ai_difficulty.capitalize(),
-            "team_name": "IA Equipo",
-            "is_admin": False,
-            "is_ai": True,
-            "ai_level": ai_difficulty,
-            "players": [],
-            "coach": None,
-            "formation": None
-        }
-        # Update num_players to 2 since we added AI
-        HERMANILAND_GAMES[room_code]["num_players"] = 2
 
-    return jsonify({"room_code": room_code, "admin_id": admin_id}), 201
+@app.route("/api/hermaniland/rooms/<code>/<action>", methods=["POST"])
+def hermaniland_action(code, action):
+    return jsonify(HERMANILAND.act(code, _hm_token(), action, _hm_body()))
 
-@app.route("/api/hermaniland/join-room", methods=["POST"])
-def join_hermaniland_room():
-    """Join an existing Hermaniland room"""
-    data = request.json
-    room_code = data.get("room_code", "").upper()
-    player_name = data.get("player_name", "Player")
-    team_name = data.get("team_name", "Equipo")
 
-    if room_code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Invalid room code"}), 404
+@app.route("/api/hermaniland/history")
+def hermaniland_history():
+    """The family's finished games. A visitor gets an empty list, never someone else's names."""
+    scope = _hm_scope()
+    if not scope:
+        return jsonify({"family": False, "games": []})
+    r = _hm_db("get", f"hermaniland_results?scope=eq.{scope}&order=created_at.desc&limit=200"
+                      "&select=created_at,mode,format,champion_name,champion_team,champion_ai,teams,details")
+    return jsonify({"family": True, "games": r.json() if r else [], "saved": bool(r)})
 
-    room = HERMANILAND_GAMES[room_code]
-
-    if room["status"] != "waiting":
-        return jsonify({"error": "Room already started"}), 400
-
-    if len(room["participants"]) >= room["num_players"]:
-        return jsonify({"error": "Room is full"}), 400
-
-    player_id = str(uuid.uuid4())
-    room["participants"][player_id] = {
-        "id": player_id,
-        "name": player_name,
-        "team_name": team_name,
-        "is_admin": False,
-        "is_ai": False,
-        "players": [],
-        "coach": None,
-        "formation": None,
-        "joined_at": datetime.utcnow().isoformat()
-    }
-
-    # Add AI if room is full with odd number
-    if len(room["participants"]) == room["num_players"] and room["num_players"] % 2 == 1:
-        ai_id = str(uuid.uuid4())
-        room["participants"][ai_id] = {
-            "id": ai_id,
-            "name": "AI " + room["ai_difficulty"].capitalize(),
-            "team_name": "IA Equipo",
-            "is_admin": False,
-            "is_ai": True,
-            "ai_level": room["ai_difficulty"],
-            "players": [],
-            "coach": None,
-            "formation": None
-        }
-
-    return jsonify({"player_id": player_id}), 201
-
-@app.route("/api/hermaniland/room/<code>", methods=["GET"])
-def get_hermaniland_room(code):
-    """Get room status and participants"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    room = HERMANILAND_GAMES[code]
-    return jsonify({
-        "code": room["code"],
-        "status": room["status"],
-        "paused": room.get("paused", False),
-        "admin_id": room["admin_id"],
-        "num_players": room["num_players"],
-        "tournament_mode": room["tournament_mode"],
-        "time_per_pick": room["time_per_pick"],
-        "participants": room["participants"],
-        "current_round": room.get("current_round", 0),
-        "current_pick_index": room.get("current_pick_index", 0),
-        "pick_order": room.get("pick_order", []),
-        "drafted_players": list(room.get("drafted_players", set())),
-        "team_setup_all_ready": _hermaniland_all_team_setup_ready(room),
-        "review_pick_order": room.get("review_pick_order", []),
-        "review_index": room.get("review_index", 0),
-        "review_done": list(room.get("review_done", set()))
-    })
-
-@app.route("/api/hermaniland/toggle-pause/<code>", methods=["POST"])
-def toggle_pause_hermaniland(code):
-    """Admin can pause/resume the draft clock at any time (bathroom break, etc.)"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    data = request.json or {}
-    player_id = data.get("player_id")
-    room = HERMANILAND_GAMES[code]
-
-    if player_id != room["admin_id"]:
-        return jsonify({"error": "Only the admin can pause the game"}), 403
-
-    room["paused"] = not room.get("paused", False)
-    return jsonify({"paused": room["paused"]})
-
-@app.route("/api/hermaniland/team-setup-status/<code>", methods=["GET"])
-def get_hermaniland_team_setup_status(code):
-    """Get the status of all participants in team_setup phase.
-    Returns which participants are ready and overall readiness."""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    room = HERMANILAND_GAMES[code]
-    participants_status = []
-
-    for pid, p in room["participants"].items():
-        participants_status.append({
-            "id": pid,
-            "name": p["name"],
-            "is_ready": bool(p.get("formation") and p.get("coach")),
-            "formation": p.get("formation"),
-            "coach": p.get("coach"),
-            "is_ai": p.get("is_ai", False)
-        })
-
-    all_ready = all(p["is_ready"] for p in participants_status)
-
-    return jsonify({
-        "participants": participants_status,
-        "all_ready": all_ready,
-        "selection_mode": room.get("selection_mode", "timed"),
-        "narration_duration": room.get("narration_duration", 0)
-    })
-
-@app.route("/api/hermaniland/begin-team-setup/<code>", methods=["POST"])
-def begin_hermaniland_team_setup(code):
-    """Admin moves the room from the lobby into formation/coach selection,
-    which now happens BEFORE the draft. AI participants get a random
-    formation + coach immediately so they never block the 'all ready' check."""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    data = request.json or {}
-    player_id = data.get("player_id")
-    room = HERMANILAND_GAMES[code]
-
-    if player_id != room["admin_id"]:
-        return jsonify({"error": "Only the admin can start"}), 403
-
-    if room["status"] != "waiting":
-        return jsonify({"error": "Room already started"}), 400
-
-    room["status"] = "team_setup"
-    for p in room["participants"].values():
-        if p.get("is_ai"):
-            formation, coach = _hermaniland_random_formation_and_coach()
-            p["formation"] = formation
-            p["coach"] = coach
-
-    return jsonify({"status": "team_setup"})
-
-def ai_pick_player(room, ai_player_id):
-    """AI automatically selects a random available player"""
-    ai_player = room["participants"][ai_player_id]
-    available = [p for p in room["available_players"] if p["name"] not in room["drafted_players"]]
-
-    if not available:
-        return False
-
-    # AI picks randomly
-    picked = random.choice(available)
-    ai_player["players"].append(picked)
-    room["drafted_players"].add(picked["name"])
-    return True
-
-@app.route("/api/hermaniland/start-draft/<code>", methods=["POST"])
-def start_hermaniland_draft(code):
-    """Start the draft phase - only once every team has chosen formation + coach"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    room = HERMANILAND_GAMES[code]
-
-    if room["status"] != "team_setup":
-        return jsonify({"error": "Formation & coach selection isn't complete yet"}), 400
-
-    if not _hermaniland_all_team_setup_ready(room):
-        return jsonify({"error": "Not every team has picked a formation and coach yet"}), 400
-
-    room["status"] = "drafting"
-    room["draft_started_at"] = datetime.utcnow().isoformat()
-
-    # Randomize pick order for first round
-    participants = list(room["participants"].keys())
-    random.shuffle(participants)
-    room["pick_order"] = participants
-    room["current_round"] = 1
-    room["current_pick_index"] = 0
-    room["available_players"] = get_hermaniland_players_cached()
-    room["drafted_players"] = set()
-
-    # Handle AI picks at start if needed
-    max_ai_iterations = len(room["pick_order"]) * 2
-    iterations = 0
-    while iterations < max_ai_iterations:
-        current_player_id = room["pick_order"][room["current_pick_index"]]
-        current_player = room["participants"][current_player_id]
-
-        if not current_player.get("is_ai"):
-            break
-
-        # AI picks a player
-        if not ai_pick_player(room, current_player_id):
-            break
-
-        # Move to next pick
-        room["current_pick_index"] += 1
-        if room["current_pick_index"] >= len(room["pick_order"]):
-            room["current_pick_index"] = 0
-            room["current_round"] += 1
-            random.shuffle(room["pick_order"])
-
-        iterations += 1
-
-    return jsonify({
-        "status": "Drafting started",
-        "pick_order": room["pick_order"],
-        "current_player_id": room["pick_order"][room["current_pick_index"]]
-    })
-
-def _hermaniland_begin_review(room):
-    """Move the room into the final review round: same pick order, one pass,
-    each team can keep their squad as-is or swap exactly one player before
-    formations lock in and results are calculated."""
-    room["status"] = "review"
-    room["review_pick_order"] = list(room["pick_order"])
-    room["review_index"] = 0
-    room["review_done"] = set()
-    _hermaniland_process_ai_review_turns(room)
-
-def _hermaniland_process_ai_review_turns(room):
-    """AI teams always keep their squad in the review round, so a human
-    calling this never has to wait on an AI turn."""
-    order = room["review_pick_order"]
-    while room["review_index"] < len(order):
-        pid = order[room["review_index"]]
-        participant = room["participants"][pid]
-        if not participant.get("is_ai"):
-            break
-        room["review_done"].add(pid)
-        room["review_index"] += 1
-    if room["review_index"] >= len(order):
-        room["status"] = "playing"
-        room["match_started_at"] = datetime.utcnow().isoformat()
-
-@app.route("/api/hermaniland/draft-player/<code>", methods=["POST"])
-def draft_hermaniland_player(code):
-    """Record a player pick during draft - NO auto-advance"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    data = request.json
-    player_name = data.get("player_name")
-    player_id_picker = data.get("player_id")
-
-    room = HERMANILAND_GAMES[code]
-
-    if room.get("paused"):
-        return jsonify({"error": "Game is paused"}), 400
-
-    # Verify player exists and hasn't been drafted
-    if player_name in room.get("drafted_players", set()):
-        return jsonify({"error": "Player already drafted by someone else"}), 400
-
-    # Verify it's the right player's turn
-    current_player_id = room["pick_order"][room["current_pick_index"]]
-    if player_id_picker != current_player_id:
-        return jsonify({"error": "Not your turn"}), 400
-
-    # Get player data
-    player = next((p for p in room["available_players"] if p["name"] == player_name), None)
-    if not player:
-        return jsonify({"error": "Player not found"}), 404
-
-    # Add player to team
-    room["participants"][current_player_id]["players"].append(player)
-    room["drafted_players"].add(player_name)
-
-    # Check if draft is complete (11 players per team)
-    draft_complete = all(len(p["players"]) >= 11 for p in room["participants"].values())
-
-    if draft_complete:
-        _hermaniland_begin_review(room)
-
-    return jsonify({
-        "success": True,
-        "player_added": player_name,
-        "round": room["current_round"],
-        "draft_complete": draft_complete,
-        "players_drafted": len(room["drafted_players"])
-    })
-
-@app.route("/api/hermaniland/next-pick/<code>", methods=["POST"])
-def next_hermaniland_pick(code):
-    """Move to next player's turn, handle AI picks automatically"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    room = HERMANILAND_GAMES[code]
-
-    if room.get("paused"):
-        return jsonify({"error": "Game is paused"}), 400
-
-    # Move to next pick
-    room["current_pick_index"] += 1
-
-    # Check if round is complete
-    if room["current_pick_index"] >= len(room["pick_order"]):
-        room["current_pick_index"] = 0
-        room["current_round"] += 1
-        random.shuffle(room["pick_order"])  # Randomize for next round
-
-    # Handle AI picks automatically
-    max_ai_iterations = len(room["pick_order"]) * 2  # Safety limit
-    iterations = 0
-    while iterations < max_ai_iterations:
-        next_player_id = room["pick_order"][room["current_pick_index"]]
-        next_player = room["participants"][next_player_id]
-
-        if not next_player.get("is_ai") or len(next_player["players"]) >= 11:
-            break
-
-        # AI picks a player
-        if not ai_pick_player(room, next_player_id):
-            # No more players available
-            break
-
-        # Move to next pick for next AI/human
-        room["current_pick_index"] += 1
-        if room["current_pick_index"] >= len(room["pick_order"]):
-            room["current_pick_index"] = 0
-            room["current_round"] += 1
-            random.shuffle(room["pick_order"])
-
-        iterations += 1
-
-    next_player_id = room["pick_order"][room["current_pick_index"]]
-    next_player = room["participants"][next_player_id]
-
-    # The AI can make the very last pick here: then the draft is over and the review round starts
-    draft_complete = all(len(p["players"]) >= 11 for p in room["participants"].values())
-    if draft_complete and room["status"] == "drafting":
-        _hermaniland_begin_review(room)
-
-    return jsonify({
-        "next_player_id": next_player_id,
-        "next_player_name": next_player["name"],
-        "round": room["current_round"],
-        "pick_index": room["current_pick_index"],
-        "draft_complete": draft_complete
-    })
-
-@app.route("/api/hermaniland/review-turn/<code>", methods=["POST"])
-def hermaniland_review_turn(code):
-    """Final review round: the current team either keeps its squad or swaps
-    exactly one drafted player for one still-available player."""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    room = HERMANILAND_GAMES[code]
-    if room["status"] != "review":
-        return jsonify({"error": "Not in the review round"}), 400
-
-    order = room.get("review_pick_order", [])
-    idx = room.get("review_index", 0)
-    if idx >= len(order):
-        return jsonify({"error": "Review round already finished"}), 400
-
-    data = request.json or {}
-    player_id = data.get("player_id")
-    action = data.get("action", "keep")
-
-    current_id = order[idx]
-    if player_id != current_id:
-        return jsonify({"error": "Not your turn to review"}), 400
-
-    participant = room["participants"][current_id]
-
-    if action == "swap":
-        drop_name = data.get("drop_player_name")
-        new_name = data.get("new_player_name")
-
-        if new_name in room.get("drafted_players", set()):
-            return jsonify({"error": "That player has already been drafted"}), 400
-
-        drop_index = next((i for i, p in enumerate(participant["players"]) if p["name"] == drop_name), None)
-        if drop_index is None:
-            return jsonify({"error": "You don't have that player on your team"}), 400
-
-        new_player = next((p for p in room["available_players"] if p["name"] == new_name), None)
-        if not new_player:
-            return jsonify({"error": "Replacement player not found"}), 404
-
-        dropped_player = participant["players"].pop(drop_index)
-        room["drafted_players"].discard(dropped_player["name"])
-        participant["players"].append(new_player)
-        room["drafted_players"].add(new_player["name"])
-
-    room["review_done"].add(current_id)
-    room["review_index"] += 1
-    _hermaniland_process_ai_review_turns(room)
-
-    return jsonify({
-        "success": True,
-        "status": room["status"],
-        "review_index": room["review_index"]
-    })
-
-@app.route("/api/hermaniland/select-formation/<code>", methods=["POST"])
-def select_hermaniland_formation(code):
-    """Select formation and coach for team - happens during team_setup, before the draft"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    data = request.json
-    player_id = data.get("player_id")
-    formation = data.get("formation")
-    coach_name = data.get("coach_name")
-
-    room = HERMANILAND_GAMES[code]
-    if player_id not in room["participants"]:
-        return jsonify({"error": "Player not in room"}), 404
-    room["participants"][player_id]["formation"] = formation
-    room["participants"][player_id]["coach"] = coach_name
-
-    all_ready = _hermaniland_all_team_setup_ready(room)
-
-    return jsonify({"success": True, "all_ready": all_ready})
-
-@app.route("/api/hermaniland/results/<code>", methods=["GET"])
-def get_hermaniland_results(code):
-    """Get game results and leaderboard"""
-    code = code.upper()
-    if code not in HERMANILAND_GAMES:
-        return jsonify({"error": "Room not found"}), 404
-
-    room = HERMANILAND_GAMES[code]
-
-    if room["status"] != "playing":
-        return jsonify({"error": "Game not finished yet"}), 400
-
-    # Calculate match results
-    results = []
-    for player_id, participant in room["participants"].items():
-        if not participant["players"]:
-            continue
-
-        avg_shooting = sum(p.get("shooting", 70) for p in participant["players"]) / len(participant["players"])
-        avg_defense = sum(p.get("defense", 70) for p in participant["players"]) / len(participant["players"])
-
-        formation_str = participant.get("formation", "4-3-3")
-        fwd_count = int(formation_str.split("-")[-1])
-        defense_count = int(formation_str.split("-")[0])
-
-        base_score = avg_shooting * (fwd_count / 3) + avg_defense * (defense_count / 4)
-        goals = max(0, int(base_score / 20 + random.randint(0, 3)))
-
-        results.append({
-            "player_id": player_id,
-            "name": participant["name"],
-            "team_name": participant["team_name"],
-            "formation": participant.get("formation"),
-            "coach": participant.get("coach"),
-            "goals": goals,
-            "is_ai": participant.get("is_ai", False)
-        })
-
-    results.sort(key=lambda x: x["goals"], reverse=True)
-    winner = results[0] if results else None
-
-    return jsonify({"results": results, "winner": winner, "tournament_mode": room["tournament_mode"]})
 
 if __name__ == "__main__":
     app.run(debug=True, host="0.0.0.0", port=5000)

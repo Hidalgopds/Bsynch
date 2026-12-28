@@ -6,16 +6,16 @@ La parte familiar: checklist de los niños, juegos y Hermaniland. Guarda datos d
 - Páginas: `/homelab-hub`, `/homelab/kids-checklist`, `/homelab/legal`, `/homelab/games-hub`, `/homelab/games*`, `/games`, `/homelab/tball`, `/hermaniland`.
 - API: `/api/homelab/*`, `/api/stop/*` (juego Stop, público a propósito), `/api/hermaniland/*`.
 - Plantillas: `homelab-*.html`, `hermaniland.html`.
-- Datos de Hermaniland: carpeta `hermaniland/`. El juego usa `players.py` (junta las listas), `players_gk/def/mid/fwd.py` (630 jugadores) y `data.py` (entrenadores y formaciones). `hermaniland/archive/` guarda versiones viejas que nada carga (ver su `README.md`).
-- Tablas: `homelab_kids`, `homelab_guardians`, `homelab_kid_photos` y las de Hermaniland.
-- Pruebas: `tests/test_homelab.py` (las de seguridad de Home Lab están en `test_security.py`, que es de Settings).
+- Hermaniland: carpeta `hermaniland/`. `players_data.py` (685 jugadores, uno por línea: ahí se corrige o agrega), `players.py` (estadísticas), `data.py` (entrenadores y formaciones), `engine.py` (química, IA, partidos, liga y copa), `rooms.py` (salas, turnos y reloj). Rutas y guardado: bloque "Hermaniland" de `app.py`. `hermaniland/archive/`: versiones viejas que nada carga.
+- Tablas: `homelab_kids`, `homelab_guardians`, `homelab_kid_photos` `hermaniland_rooms` (partidas en curso, temporales) y `hermaniland_results` (historial). SQL: `migrations/hermaniland.sql`.
+- Pruebas: `tests/test_hermaniland.py` y `tests/test_homelab.py` (las de seguridad de Home Lab están en `test_security.py`, que es de Settings).
 
 ## Cómo está hoy
 - La API de Home Lab pide sesión; las páginas mandan al login si no hay sesión (`_hl_page_guard`, `_hl_family_session`).
 - PIN de padre/tutor con hash, no se devuelve nunca, y se bloquea tras 10 intentos malos.
 - Solo un padre o tutor registra a un niño (acepta el aviso de `/homelab/legal`).
 - El juego Stop sigue público (salas de juego, sin datos personales).
-- `tests/test_homelab.py` (116 pruebas): páginas, tutores y PIN, niños, fotos (máx. 5), bloques y tareas, checklist (marcar, desmarcar con PIN, aprobación del padre), ruleta de juegos por edad, ajustes, aislamiento entre familias (subdominio), límite del plan gratis, Stop completo y Hermaniland de principio a fin contra la IA.
+- `tests/test_homelab.py`: páginas, tutores y PIN, niños, fotos (máx. 5), bloques y tareas, checklist (marcar, desmarcar con PIN, aprobación del padre), ruleta de juegos por edad, ajustes, aislamiento entre familias (subdominio), límite del plan gratis y Stop completo. Hermaniland tiene las suyas en `tests/test_hermaniland.py`.
 
 ## Hecho
 - 2026-11-14: pruebas de Home Lab. Arreglos que salieron de ellas:
@@ -31,11 +31,21 @@ La parte familiar: checklist de los niños, juegos y Hermaniland. Guarda datos d
   - Probado con dos jugadores en un navegador real.
 - 2026-11-14: Hermaniland ordenado. Los 19 archivos sueltos de la raíz pasaron a `hermaniland/`: los 6 que el juego usa arriba, con nombres cortos, y los 13 que nada cargaba en `hermaniland/archive/` (no se borró nada). La lista buena es la que el juego ya usaba: 630 jugadores en las 4 listas por posición.
 
+- 2026-12-28: Hermaniland rehecho (pedido del dueño: "mejóralo y llévalo tan lejos como puedas").
+  - Jugadores: la lista de 630 tenía 579 nombres con número ("Messi #4") y posición y equipo al azar; la de 7500 viene de lo mismo. Ahora son 685 sin repetidos, escritos a mano. El puntaje es opinión del juego. Si aparece un dato mal, se corrige su línea.
+  - Partidos simulados minuto a minuto y guardados: todos ven el mismo resultado (antes se sorteaba en cada visita). Cuentan la posición, la química (club, país, época), el entrenador y la táctica. Liga o copa, prórroga y penales, de 2 a 8 equipos; la IA llena los lugares libres y sus 4 niveles sí cambian cómo elige.
+  - Dos formas de elegir: libre o cartas (5 opciones por posición).
+  - El reloj es del servidor: si se acaba el tiempo la IA elige una sola vez. Si alguien se va, la IA lo cubre y puede volver. Revancha en la misma sala.
+  - Seguridad: cada jugador tiene una clave secreta que los demás no reciben (antes se repartían y cualquiera podía jugar por otro); los nombres se muestran como texto; límite de salas por conexión; quien no entró a la sala no ve nombres.
+  - Las partidas se guardan en la base y siguen después de un reinicio. El historial solo guarda partidas creadas por la familia y solo ella lo ve. Las partidas en curso sin uso por 7 días se borran solas (no son datos de negocio); el historial nunca.
+  - Pantalla nueva para celular en español, inglés y chino.
+  - Sin correr el SQL el juego funciona igual, pero desde la memoria: sin historial y las partidas se pierden al reiniciar.
+
 ## Pendientes
 - [x] (Hecho por Settings, 2026-11-21) Flechas ← → en las pantallas de Home Lab (`<script src="/static/nav-arrows.js" defer>` en cada plantilla). Pantalla nueva = agregar ese script.
 - [x] (Hecho por Settings, 2026-11-21) Fotos de niños e imágenes de tareas pasan solas a Storage, al bucket privado `family-photos` (separado de las empresas). Columnas `homelab_kid_photos.photo_path` y `homelab_tasks.task_image_path`. Las rutas que las muestran leen de la base o de Storage; `/api/homelab/blocks` manda `task_image` como enlace (`/api/homelab/tasks/<id>/image`), no la imagen. Si cambias cómo se guardan fotos aquí, avisa a Settings.
 - [ ] Si algún día otra persona de la familia necesita entrar en `bsynch.com`, cambiar `_hl_may_see_family` por una lista de cuentas (hoy es solo el dueño).
-- [ ] Decidir si alguna lista del archivo de Hermaniland (por ejemplo la de 7500) debe reemplazar a la actual de 630. Mientras tanto, el juego sigue con la de 630.
+- [ ] Correr `migrations/hermaniland.sql` en producción (partidas que sobreviven reinicios e historial).
 
 ## Reglas propias
 - Nunca exponer fotos ni nombres de niños en enlaces públicos.

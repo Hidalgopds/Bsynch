@@ -13,3 +13,5 @@ Versiones viejas de los datos del juego. **Nada de esto lo carga la app**: se gu
 | `regenerate_players_fixed.py` | Script viejo que generaba las listas por posición desde el CSV de 7500. Tiene rutas fijas de otra máquina: no correrlo sin revisarlo. |
 
 Movidos aquí el 2026-11-14. Para recuperar uno, basta con moverlo de vuelta y conectarlo en `hermaniland/players.py` o en `app.py`.
+
+`players_gk/def/mid/fwd.py`: la lista de 630 que el juego usó hasta el 2026-12-28 (nombres con número, posiciones y equipos al azar). La reemplazó `hermaniland/players_data.py`.

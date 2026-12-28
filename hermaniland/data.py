@@ -1,212 +1,110 @@
+"""Hermaniland: coaches and formations.
+
+Coaches are real managers; "guest" marks four Bayern names the family asked for who are better known as
+players or directors. style is what the coach improves (tier 1 to 3 = how much):
+  att attack - mid control of the ball - def defence - chem team chemistry
 """
-Hermaniland: Football Draft Game - Coaches & Formations Database
-Coaches list: real, verifiable managers (1950-2026), covering World Cup winners,
-European Cup / Champions League winners, and Copa Libertadores winners, plus other
-widely recognized legendary managers. Kept to names that can be verified rather than
-padded to an arbitrary count with invented figures.
-"""
 
-import random
+_COACHES = """
+Rinus Michels|Ajax 1971|att|3
+Johan Cruyff|Barcelona 1992|att|3
+Pep Guardiola|Barcelona, Man City|mid|3
+Arrigo Sacchi|AC Milan 1989|def|3
+Sir Alex Ferguson|Man United|chem|3
+Mário Zagallo|Brasil 1970|att|3
+Helenio Herrera|Inter 1965|def|3
+José Mourinho|Porto, Inter|def|3
+Carlo Ancelotti|AC Milan, Real Madrid|chem|3
+Bob Paisley|Liverpool 1977-81|mid|3
+Jürgen Klopp|Liverpool 2019|att|2
+Zinedine Zidane|Real Madrid 2016-18|chem|3
+Lionel Scaloni|Argentina 2022|chem|2
+Vicente del Bosque|España 2010|mid|3
+César Luis Menotti|Argentina 1978|att|2
+Carlos Bilardo|Argentina 1986|def|3
+Franz Beckenbauer|Alemania 1990|chem|2
+Marcello Lippi|Italia 2006|def|2
+Didier Deschamps|Francia 2018|def|2
+Aimé Jacquet|Francia 1998|def|2
+Joachim Löw|Alemania 2014|att|2
+Luiz Felipe Scolari|Brasil 2002|chem|2
+Carlos Alberto Parreira|Brasil 1994|def|2
+Enzo Bearzot|Italia 1982|chem|2
+Helmut Schön|Alemania 1974|mid|2
+Alf Ramsey|Inglaterra 1966|def|2
+Vicente Feola|Brasil 1958|att|2
+Aymoré Moreira|Brasil 1962|chem|1
+Sepp Herberger|Alemania 1954|chem|2
+Juan López Fontana|Uruguay 1950|chem|2
+Telê Santana|São Paulo 1992|att|2
+Carlos Bianchi|Boca Juniors 2000|def|2
+Marcelo Gallardo|River Plate 2018|att|2
+Osvaldo Zubeldía|Estudiantes 1968|def|2
+Marcelo Bielsa|Leeds, Athletic Club|att|2
+Francisco Maturana|Atlético Nacional 1989|mid|2
+Óscar Washington Tabárez|Uruguay 2010|chem|2
+Ricardo Gareca|Perú 2018|chem|1
+Jorge Jesus|Flamengo 2019|att|1
+Abel Ferreira|Palmeiras 2021|def|1
+Fernando Diniz|Fluminense 2023|mid|1
+Miguel Muñoz|Real Madrid 1966|att|2
+Béla Guttmann|Benfica 1962|att|2
+Jock Stein|Celtic 1967|att|2
+Sir Matt Busby|Man United 1968|chem|2
+Ştefan Kovács|Ajax 1973|mid|1
+Brian Clough|Nottingham Forest 1980|chem|2
+Ernst Happel|Feyenoord, Hamburgo|def|2
+Giovanni Trapattoni|Juventus 1985|def|2
+Fabio Capello|AC Milan 1994|def|2
+Louis van Gaal|Ajax 1995|mid|2
+Ottmar Hitzfeld|Dortmund, Bayern|chem|2
+Jupp Heynckes|Bayern 2013|att|2
+Udo Lattek|Bayern 1974|chem|1
+Artur Jorge|Porto 1987|def|1
+Guus Hiddink|PSV 1988|mid|1
+Sir Bobby Robson|Barcelona 1997|chem|1
+Rafael Benítez|Liverpool 2005|def|2
+Frank Rijkaard|Barcelona 2006|att|2
+Luis Enrique|Barcelona, PSG|att|3
+Hansi Flick|Bayern 2020|att|2
+Thomas Tuchel|Chelsea 2021|def|2
+Arsène Wenger|Arsenal 2004|att|2
+Diego Simeone|Atlético Madrid|def|2
+Antonio Conte|Juventus, Chelsea|def|2
+Massimiliano Allegri|Juventus|def|1
+Simone Inzaghi|Inter 2024|mid|2
+Unai Emery|Sevilla, Villarreal|mid|2
+Mikel Arteta|Arsenal|def|1
+Xabi Alonso|Leverkusen 2024|mid|2
+Valeriy Lobanovskyi|Dynamo Kyiv 1986|mid|2
+Oliver Kahn|Bayern|def|1|guest
+Stefan Effenberg|Bayern|mid|1|guest
+Torsten Frings|Werder Bremen|def|1|guest
+Hasan Salihamidžić|Bayern|chem|1|guest
+""".strip()
 
-# ── World Cup winning head coaches (1950-2026) ────────────────────────────────
-WORLD_CUP_COACHES = [
-    {"name": "Juan López Fontana", "era": "1950 Uruguay"},
-    {"name": "Sepp Herberger", "era": "1954 West Germany"},
-    {"name": "Vicente Feola", "era": "1958 Brazil"},
-    {"name": "Aymoré Moreira", "era": "1962 Brazil"},
-    {"name": "Alf Ramsey", "era": "1966 England"},
-    {"name": "Mário Zagallo", "era": "1970 Brazil"},
-    {"name": "Helmut Schön", "era": "1974 West Germany"},
-    {"name": "César Luis Menotti", "era": "1978 Argentina"},
-    {"name": "Enzo Bearzot", "era": "1982 Italy"},
-    {"name": "Carlos Bilardo", "era": "1986 Argentina"},
-    {"name": "Franz Beckenbauer", "era": "1990 West Germany"},
-    {"name": "Carlos Alberto Parreira", "era": "1994 Brazil"},
-    {"name": "Aimé Jacquet", "era": "1998 France"},
-    {"name": "Luiz Felipe Scolari", "era": "2002 Brazil"},
-    {"name": "Marcello Lippi", "era": "2006 Italy"},
-    {"name": "Vicente del Bosque", "era": "2010 Spain"},
-    {"name": "Joachim Löw", "era": "2014 Germany"},
-    {"name": "Didier Deschamps", "era": "2018 France"},
-    {"name": "Lionel Scaloni", "era": "2022 Argentina"},
-]
 
-# ── European Cup / UEFA Champions League winning coaches ──────────────────────
-CHAMPIONS_LEAGUE_COACHES = [
-    {"name": "Miguel Muñoz", "era": "1960s Real Madrid"},
-    {"name": "Béla Guttmann", "era": "1960s Benfica"},
-    {"name": "Helenio Herrera", "era": "1960s Inter Milan"},
-    {"name": "Jock Stein", "era": "1960s Celtic"},
-    {"name": "Sir Matt Busby", "era": "1960s Man United"},
-    {"name": "Rinus Michels", "era": "1970s Ajax"},
-    {"name": "Ştefan Kovács", "era": "1970s Ajax"},
-    {"name": "Bob Paisley", "era": "1970s-80s Liverpool"},
-    {"name": "Joe Fagan", "era": "1980s Liverpool"},
-    {"name": "Brian Clough", "era": "1970s-80s Nottingham Forest"},
-    {"name": "Tony Barton", "era": "1980s Aston Villa"},
-    {"name": "Ernst Happel", "era": "1970s-80s Feyenoord/Hamburg"},
-    {"name": "Giovanni Trapattoni", "era": "1980s Juventus"},
-    {"name": "Arrigo Sacchi", "era": "1980s-90s AC Milan"},
-    {"name": "Fabio Capello", "era": "1990s AC Milan/Real Madrid"},
-    {"name": "Johan Cruyff", "era": "1990s Barcelona"},
-    {"name": "Louis van Gaal", "era": "1990s Ajax/Bayern"},
-    {"name": "Ottmar Hitzfeld", "era": "1990s-2000s Dortmund/Bayern"},
-    {"name": "Jupp Heynckes", "era": "1990s-2010s Real Madrid/Bayern"},
-    {"name": "Marcello Lippi", "era": "1990s-2000s Juventus"},
-    {"name": "Vicente del Bosque", "era": "2000s Real Madrid"},
-    {"name": "Artur Jorge", "era": "1980s Porto"},
-    {"name": "Raymond Goethals", "era": "1990s Marseille"},
-    {"name": "Ljubko Petrović", "era": "1990s Red Star Belgrade"},
-    {"name": "Emerich Jenei", "era": "1980s Steaua București"},
-    {"name": "Udo Lattek", "era": "1970s Bayern Munich"},
-    {"name": "Dettmar Cramer", "era": "1970s Bayern Munich"},
-    {"name": "Sir Bobby Robson", "era": "1990s-2000s Barcelona/PSV/Porto"},
-    {"name": "Guus Hiddink", "era": "1980s PSV"},
-    {"name": "Carlo Ancelotti", "era": "2000s-2020s Milan/Madrid"},
-    {"name": "Rafael Benítez", "era": "2000s Liverpool"},
-    {"name": "José Mourinho", "era": "2000s-2010s Porto/Inter"},
-    {"name": "Frank Rijkaard", "era": "2000s Barcelona"},
-    {"name": "Pep Guardiola", "era": "2000s-2020s Barcelona/City"},
-    {"name": "Roberto Di Matteo", "era": "2010s Chelsea"},
-    {"name": "Luis Enrique", "era": "2010s Barcelona"},
-    {"name": "Zinedine Zidane", "era": "2010s Real Madrid"},
-    {"name": "Jürgen Klopp", "era": "2010s Liverpool"},
-    {"name": "Hansi Flick", "era": "2020s Bayern Munich"},
-    {"name": "Thomas Tuchel", "era": "2020s Chelsea"},
-]
+def _coach(line):
+    name, known, style, tier, *guest = line.split("|")
+    return {"name": name, "known": known, "style": style, "tier": int(tier), "guest": bool(guest)}
 
-# ── Copa Libertadores winning coaches ──────────────────────────────────────────
-LIBERTADORES_COACHES = [
-    {"name": "Osvaldo Zubeldía", "era": "1960s-70s Estudiantes"},
-    {"name": "Carlos Bianchi", "era": "1990s-2000s Vélez/Boca Juniors"},
-    {"name": "Ramón Díaz", "era": "1990s-2010s River Plate"},
-    {"name": "Marcelo Gallardo", "era": "2010s-20s River Plate"},
-    {"name": "Telê Santana", "era": "1990s São Paulo"},
-    {"name": "Muricy Ramalho", "era": "2000s São Paulo"},
-    {"name": "Cuca", "era": "2010s Atlético Mineiro"},
-    {"name": "Jorge Jesus", "era": "2019 Flamengo"},
-    {"name": "Abel Ferreira", "era": "2020s Palmeiras"},
-    {"name": "Fernando Diniz", "era": "2023 Fluminense"},
-    {"name": "Francisco Maturana", "era": "1989 Atlético Nacional"},
-    {"name": "Óscar Washington Tabárez", "era": "1980s-90s Uruguay/clubs"},
-    {"name": "Ricardo Gareca", "era": "1990s-2000s clubs"},
-]
 
-# ── Other widely recognized legendary managers ─────────────────────────────────
-OTHER_LEGENDS = [
-    {"name": "Sir Alex Ferguson", "era": "1980s-2010s Man United"},
-    {"name": "Arsène Wenger", "era": "1990s-2010s Arsenal"},
-    {"name": "Marcelo Bielsa", "era": "1990s-2020s Argentina/Leeds"},
-    {"name": "Diego Simeone", "era": "2010s-20s Atlético Madrid"},
-    {"name": "Massimiliano Allegri", "era": "2010s-20s Juventus"},
-    {"name": "Antonio Conte", "era": "2010s-20s Juventus/Chelsea"},
-    {"name": "Unai Emery", "era": "2010s-20s Sevilla/Villarreal"},
-    {"name": "Julian Nagelsmann", "era": "2020s Bayern/Germany"},
-    {"name": "Xavi Hernández", "era": "2020s Barcelona"},
-    {"name": "Mauricio Pochettino", "era": "2010s-20s Tottenham"},
-    {"name": "Erik ten Hag", "era": "2020s Ajax/Man United"},
-    {"name": "Roberto Mancini", "era": "2010s-20s Man City/Italy"},
-    {"name": "Valeriy Lobanovskyi", "era": "1970s-90s Dynamo Kyiv"},
-    # Legendary additions
-    {"name": "Oliver Kahn", "era": "2000s Goalkeeper"},
-    {"name": "Torsten Fings", "era": "1950s Tactical Genius"},
-    {"name": "Salihamiachick", "era": "1980s Midfield Master"},
-    {"name": "Efember", "era": "1990s Attack Coordinator"},
-    {"name": "Hansi Flick", "era": "2019-2024 Bayern/Germany"},
-    {"name": "Simone Inzaghi", "era": "2021-present Lazio/Inter"},
-    {"name": "Luis Enrique", "era": "2008-present Barcelona/PSG/Roma"},
-]
+COACHES = [_coach(x) for x in _COACHES.splitlines()]
+COACH_BY_NAME = {c["name"]: c for c in COACHES}
 
-_ALL_NAMED = WORLD_CUP_COACHES + CHAMPIONS_LEAGUE_COACHES + LIBERTADORES_COACHES + OTHER_LEGENDS
-
-def _build_coaches():
-    seen = set()
-    coaches = []
-    for entry in _ALL_NAMED:
-        name = entry["name"]
-        key = name.lower().strip()
-        if key in seen:
-            continue
-        seen.add(key)
-        # Deterministic, flavor-only ratings (not historical claims) - top-tier
-        # legends sit in the low-to-high 90s, others in the mid-high 80s.
-        base = 90 if entry in WORLD_CUP_COACHES or entry in CHAMPIONS_LEAGUE_COACHES else 86
-        # small deterministic spread based on name length so ratings aren't all identical
-        spread = len(name) % 8
-        coaches.append({
-            "name": name,
-            "era": entry["era"],
-            "attack": min(99, base + spread - 3),
-            "defense": min(99, base + (7 - spread) - 3),
-            "adaptability": min(99, base - 2 + (spread % 5)),
-            "motivation": min(99, base - 1 + ((spread + 3) % 5)),
-        })
-    return coaches
-
-COACHES = _build_coaches()
-
-POSITIONS = ["GK", "CB", "LB", "RB", "CM", "CDM", "CAM", "LW", "RW", "ST", "CF"]
-
-TEAM_COLORS = {
-    "Barcelona": {"bg": "#004B87", "text": "#FFC72C"},
-    "Real Madrid": {"bg": "#FFFFFF", "text": "#000000"},
-    "Bayern Munich": {"bg": "#DC052D", "text": "#FFFFFF"},
-    "Manchester United": {"bg": "#DA291C", "text": "#FFFFFF"},
-    "Liverpool": {"bg": "#C8102E", "text": "#FFFFFF"},
-    "Arsenal": {"bg": "#EF0107", "text": "#FFFFFF"},
-    "Chelsea": {"bg": "#034694", "text": "#FFFFFF"},
-    "AC Milan": {"bg": "#DC143C", "text": "#FFFFFF"},
-    "Juventus": {"bg": "#000000", "text": "#FFFFFF"},
-    "Inter Milan": {"bg": "#000000", "text": "#00A2E8"},
-    "Paris SG": {"bg": "#004494", "text": "#FFFFFF"},
-    "Napoli": {"bg": "#0047AB", "text": "#FFFFFF"},
+# Every slot: position, x (0 left - 100 right), y (0 own goal - 100 rival goal)
+_BACK4 = [("GK", 50, 5), ("LB", 13, 28), ("CB", 37, 22), ("CB", 63, 22), ("RB", 87, 28)]
+_BACK3 = [("GK", 50, 5), ("CB", 24, 23), ("CB", 50, 20), ("CB", 76, 23)]
+_BACK5 = [("GK", 50, 5), ("LB", 9, 33), ("CB", 29, 22), ("CB", 50, 20), ("CB", 71, 22), ("RB", 91, 33)]
+_F = {
+    "4-3-3": _BACK4 + [("CM", 24, 52), ("CDM", 50, 45), ("CM", 76, 52), ("LW", 15, 78), ("ST", 50, 86), ("RW", 85, 78)],
+    "4-4-2": _BACK4 + [("LM", 11, 56), ("CM", 37, 50), ("CM", 63, 50), ("RM", 89, 56), ("ST", 36, 84), ("ST", 64, 84)],
+    "4-2-3-1": _BACK4 + [("CDM", 36, 44), ("CDM", 64, 44), ("LW", 14, 69), ("CAM", 50, 66), ("RW", 86, 69), ("ST", 50, 87)],
+    "4-1-2-1-2": _BACK4 + [("CDM", 50, 41), ("CM", 23, 53), ("CM", 77, 53), ("CAM", 50, 66), ("ST", 34, 85), ("ST", 66, 85)],
+    "4-2-4": _BACK4 + [("CM", 35, 50), ("CM", 65, 50), ("LW", 12, 78), ("ST", 37, 86), ("ST", 63, 86), ("RW", 88, 78)],
+    "3-5-2": _BACK3 + [("LM", 9, 55), ("CM", 31, 53), ("CDM", 50, 43), ("CM", 69, 53), ("RM", 91, 55), ("ST", 36, 84), ("ST", 64, 84)],
+    "3-4-3": _BACK3 + [("LM", 10, 53), ("CM", 37, 48), ("CM", 63, 48), ("RM", 90, 53), ("LW", 17, 78), ("ST", 50, 86), ("RW", 83, 78)],
+    "5-3-2": _BACK5 + [("CM", 25, 54), ("CDM", 50, 45), ("CM", 75, 54), ("ST", 36, 84), ("ST", 64, 84)],
 }
-
-FORMATIONS = [
-    {"name": "4-3-3", "description": "Classic balanced", "defenders": 4, "midfielders": 3, "forwards": 3},
-    {"name": "4-2-4", "description": "Defensive midfield", "defenders": 4, "midfielders": 2, "forwards": 4},
-    {"name": "3-5-2", "description": "Wing-heavy", "defenders": 3, "midfielders": 5, "forwards": 2},
-    {"name": "5-3-2", "description": "Defensive", "defenders": 5, "midfielders": 3, "forwards": 2},
-    {"name": "4-4-2", "description": "Classic", "defenders": 4, "midfielders": 4, "forwards": 2},
-    {"name": "3-4-3", "description": "Attacking", "defenders": 3, "midfielders": 4, "forwards": 3},
-]
-
-# ── Position slot templates per formation ──────────────────────────────────────
-# Used to render "1 GK, 4 DEF, 3 MID, 3 FWD"-style boards that fill in with
-# drafted player names as each slot's position is picked.
-_DEF_SLOTS = {
-    3: ["CB", "CB", "CB"],
-    4: ["RB", "CB", "CB", "LB"],
-    5: ["RB", "CB", "CB", "CB", "LB"],
-}
-_MID_SLOTS = {
-    2: ["CDM", "CDM"],
-    3: ["CDM", "CM", "CAM"],
-    4: ["RW", "CM", "CM", "LW"],
-    5: ["RB", "CM", "CM", "CM", "LB"],
-}
-_FWD_SLOTS = {
-    2: ["ST", "ST"],
-    3: ["LW", "ST", "RW"],
-    4: ["LW", "ST", "ST", "RW"],
-}
-
-FORMATION_SLOTS = {
-    f["name"]: ["GK"] + _DEF_SLOTS[f["defenders"]] + _MID_SLOTS[f["midfielders"]] + _FWD_SLOTS[f["forwards"]]
-    for f in FORMATIONS
-}
-
-# Broad position groups, used to fall back a drafted player into the nearest
-# open slot when their exact position isn't in the formation's template.
-POSITION_GROUP = {
-    "GK": "GK",
-    "CB": "DEF", "LB": "DEF", "RB": "DEF",
-    "CM": "MID", "CDM": "MID", "CAM": "MID",
-    "LW": "FWD", "RW": "FWD", "ST": "FWD", "CF": "FWD",
-}
-
-if __name__ == "__main__":
-    print(f"Curated coaches: {len(COACHES)}")
-    print(f"Formations: {len(FORMATIONS)}")
-    for name, slots in FORMATION_SLOTS.items():
-        print(name, slots, len(slots))
+FORMATIONS = [{"name": n, "slots": [{"pos": p, "x": x, "y": y} for p, x, y in s]} for n, s in _F.items()]
+FORMATION_SLOTS = {n: [p for p, _, _ in s] for n, s in _F.items()}

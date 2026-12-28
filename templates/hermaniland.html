@@ -1,1417 +1,390 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hermaniland - Football Draft Game</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            color: #333;
-        }
-        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
-        header { text-align: center; color: white; margin-bottom: 30px; }
-        h1 { font-size: 3em; margin-bottom: 10px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); }
-        .section { display: none; background: white; border-radius: 12px; padding: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
-        .section.active { display: block; }
-        .form-group { margin-bottom: 20px; }
-        label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
-        input, select, textarea { width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 6px; font-size: 1em; font-family: inherit; }
-        input:focus, select:focus, textarea:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1); }
-        button { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; padding: 12px 30px; border-radius: 6px; font-size: 1em; cursor: pointer; font-weight: 600; transition: transform 0.2s; margin-right: 10px; }
-        button:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4); }
-        button:active { transform: translateY(0); }
-        button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
-        button.secondary { background: #757575; }
-        button.danger { background: linear-gradient(135deg, #f44336 0%, #c62828 100%); }
-        button.small { padding: 6px 14px; font-size: 0.85em; }
-        .two-column { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
-        @media (max-width: 768px) { .two-column { grid-template-columns: 1fr; } }
-        .room-code-display { background: #f5f5f5; padding: 20px; border-radius: 8px; text-align: center; margin: 20px 0; }
-        .room-code-display .code { font-size: 2em; font-weight: bold; color: #667eea; font-family: 'Courier New', monospace; letter-spacing: 3px; }
-        .player-list { background: #f9f9f9; border-radius: 8px; padding: 15px; margin: 20px 0; }
-        .player-item { padding: 10px; margin: 8px 0; background: white; border-left: 4px solid #667eea; border-radius: 4px; }
-        .timer { font-size: 4em; font-weight: bold; text-align: center; color: #667eea; margin: 20px 0; }
-        .timer.warning { color: #ff9800; }
-        .timer.danger { color: #f44336; }
-        .timer.paused { color: #9e9e9e; }
-        .player-card { background: #f5f5f5; padding: 10px 12px; border-radius: 6px; margin-bottom: 8px; border-left: 4px solid #667eea; cursor: pointer; transition: all 0.2s; font-size: 0.9em; }
-        .player-card:hover:not(.drafted) { background: #efefef; box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15); }
-        .player-card.selected { background: #e8eaf6; font-weight: 600; box-shadow: 0 0 0 2px #667eea; }
-        .player-card.drafted { opacity: 0.4; cursor: not-allowed; background: #f0f0f0; }
-        .player-name { font-weight: 600; font-size: 0.95em; margin-bottom: 4px; }
-        .player-meta { font-size: 0.8em; color: #666; margin-bottom: 6px; }
-        .player-stats { display: flex; gap: 8px; font-size: 0.75em; justify-content: flex-start; flex-wrap: wrap; }
-        .stat { background: white; padding: 2px 6px; border-radius: 3px; text-align: center; white-space: nowrap; }
-        .stat-label { font-weight: 600; color: #666; font-size: 0.7em; }
-        .stat-value { color: #667eea; font-weight: bold; margin-left: 2px; }
-        .stat { display: inline-flex; flex-direction: column; align-items: center; }
-        .teams-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-        .teams-table th { background: #667eea; color: white; padding: 12px; text-align: left; }
-        .teams-table td { padding: 10px; border-bottom: 1px solid #e0e0e0; }
-        .teams-table tr:hover { background: #f5f5f5; }
-        .leaderboard { width: 100%; border-collapse: collapse; margin-top: 20px; }
-        .leaderboard th { background: #667eea; color: white; padding: 12px; text-align: left; }
-        .leaderboard td { padding: 12px; border-bottom: 1px solid #e0e0e0; }
-        .leaderboard tr:hover { background: #f5f5f5; }
-        .medal { font-size: 1.5em; margin-right: 5px; }
-        .result-winner { background: #fff3e0; border: 2px solid #ff9800; padding: 20px; border-radius: 8px; text-align: center; margin: 20px 0; }
-        .result-winner h2 { color: #ff9800; margin: 10px 0; }
-        .copy-btn { background: #4CAF50; margin-left: 10px; padding: 8px 16px; font-size: 0.9em; }
-        .draft-controls { display: flex; gap: 10px; margin-top: 20px; }
-        .draft-controls button { flex: 1; }
-        .current-info { background: #e8eaf6; padding: 15px; border-radius: 8px; margin-bottom: 20px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-
-        /* Pause banner */
-        .paused-banner { display: none; background: #424242; color: white; text-align: center; padding: 14px; border-radius: 8px; font-weight: 700; font-size: 1.2em; margin-bottom: 15px; letter-spacing: 1px; }
-        .paused-banner.active { display: block; }
-
-        /* Position filter chips */
-        .position-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-        .pos-chip { background: #f0f0f0; color: #444; border: 2px solid #e0e0e0; padding: 6px 14px; border-radius: 20px; font-size: 0.85em; cursor: pointer; font-weight: 600; transition: all 0.15s; margin: 0; }
-        .pos-chip:hover { border-color: #667eea; transform: none; box-shadow: none; }
-        .pos-chip.active { background: #667eea; color: white; border-color: #667eea; }
-
-        /* Progress counter */
-        .progress-wrap { margin: 10px 0 6px; }
-        .progress-label { display: flex; justify-content: space-between; font-size: 0.9em; font-weight: 600; color: #555; margin-bottom: 4px; }
-        .progress-bar-bg { background: #eee; border-radius: 10px; height: 10px; overflow: hidden; }
-        .progress-bar-fill { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); height: 100%; width: 0%; transition: width 0.3s; }
-
-        /* Sticky selected-player bar */
-        .sticky-selection { display: none; position: sticky; top: 10px; z-index: 5; background: #e8eaf6; border: 2px solid #667eea; border-radius: 8px; padding: 12px 16px; margin-bottom: 14px; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-        .sticky-selection.active { display: flex; }
-        .sticky-selection .sel-info { font-weight: 600; }
-        .sticky-selection .sel-info small { display: block; font-weight: 400; color: #555; }
-
-        /* Lineup slot board */
-        .lineup-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 12px 0 20px; }
-        .lineup-slot { background: #f5f5f5; border: 2px dashed #ccc; border-radius: 6px; padding: 8px 6px; text-align: center; font-size: 0.8em; }
-        .lineup-slot.filled { background: #e8eaf6; border: 2px solid #667eea; }
-        .lineup-slot .slot-pos { font-size: 0.7em; color: #888; font-weight: 700; letter-spacing: 0.5px; }
-        .lineup-slot .slot-name { font-weight: 600; margin-top: 2px; word-break: break-word; }
-
-        /* Team setup / readiness */
-        .readiness-list { background: #f9f9f9; border-radius: 8px; padding: 12px; margin: 16px 0; }
-        .readiness-item { display: flex; justify-content: space-between; padding: 8px 10px; border-left: 4px solid #ccc; background: white; border-radius: 4px; margin-bottom: 6px; }
-        .readiness-item.ready { border-left-color: #4CAF50; }
-        .readiness-item .status { font-weight: 700; }
-
-        /* Loading spinner */
-        .spinner-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.25); z-index: 999; align-items: center; justify-content: center; }
-        .spinner-overlay.active { display: flex; }
-        .spinner { width: 54px; height: 54px; border: 6px solid rgba(255,255,255,0.4); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
-        .spinner-inline { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.5); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; margin-left: 8px; vertical-align: middle; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        .review-banner { background: #fff3e0; border: 2px solid #ff9800; padding: 14px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1512">
+<title>Hermaniland</title>
+<style>
+:root{--bg:#0a1512;--card:#12211c;--card2:#1a2f27;--line:#2b463b;--ink:#f1f7f3;--dim:#a9c0b5;--acc:#c6f24e;--acc-ink:#142000;--gold:#ffd45e;--bad:#ff8a80;--grass:#1d6b3f;--grass2:#1a6139;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:radial-gradient(120% 60% at 50% -10%,#1b4434 0,transparent 70%),var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
+.wrap{max-width:1120px;margin:0 auto;padding:14px 14px 96px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+.logo{font-weight:900;font-stretch:condensed;letter-spacing:.02em;font-size:24px;text-transform:uppercase;margin-right:auto}
+.logo i{color:var(--acc);font-style:normal}
+h1{font-size:clamp(34px,8vw,60px);line-height:.98;font-weight:900;letter-spacing:-.02em;text-transform:uppercase;text-wrap:balance}
+h2{font-size:21px;font-weight:800;margin-bottom:10px}
+h3{font-size:15px;font-weight:700;margin:16px 0 8px;color:var(--dim)}
+p{color:var(--dim)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card2);border-radius:10px;padding:10px 14px;font-weight:700;min-height:44px}
+button:hover:not(:disabled){border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+button.go{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+button.wide{width:100%;padding:14px;font-size:17px}
+button.quiet{background:none}
+button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{width:100%;background:#0b1814;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+input::placeholder{color:#8aa398}
+label{display:block;font-weight:600;font-size:14px}
+label>*{margin-top:5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.grid{display:grid;gap:12px}
+.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.cols{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{margin-left:auto}
+.dim{color:var(--dim)}.small{font-size:13px}.num{font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:3px 3px 8px;margin:0 -3px}
+.chips button{padding:6px 13px;border-radius:99px;font-size:14px;white-space:nowrap}
+.dots{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.dot{width:44px;min-height:44px;border-radius:50%;padding:0;border:3px solid transparent;background-clip:padding-box}
+.dot.on{border-color:#fff}
+.code{font:900 clamp(48px,16vw,84px)/1 ui-monospace,Consolas,monospace;letter-spacing:.12em;text-align:center;margin:6px 0 12px .12em;color:var(--acc)}
+.team{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.team:first-child{border-top:0}
+.team>div{min-width:0}
+.team b,.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.crest{flex:0 0 14px;height:30px;border-radius:4px;background:var(--c)}
+.tag{font-size:12px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--dim);white-space:nowrap}
+.tag.ok{color:var(--acc);border-color:var(--acc)}
+/* pitch */
+.pitch{position:relative;aspect-ratio:4/5;max-height:74vh;width:100%;border-radius:14px;overflow:hidden;background:repeating-linear-gradient(0deg,var(--grass) 0 10%,var(--grass2) 10% 20%);isolation:isolate}
+.pitch svg.lines{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.slot{position:absolute;transform:translate(-50%,50%);width:19%;max-width:92px;min-height:0;background:none;border:0;padding:0;border-radius:8px;text-align:center;font-size:12px;line-height:1.15}
+.slot svg{width:62%;max-width:48px;display:block;margin:0 auto;filter:drop-shadow(0 2px 2px #0006)}
+.slot .nm{display:block;background:#07130ee0;border-radius:5px;padding:2px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+.slot .lk{display:block;font-size:9px;letter-spacing:2px;color:var(--acc);height:10px}
+.slot.sel .nm{background:var(--acc);color:var(--acc-ink)}
+.slot.off .nm{background:#7a1f16}
+.mini{aspect-ratio:1;max-height:none;border-radius:8px}
+.mini i{position:absolute;width:9%;aspect-ratio:1;border-radius:50%;background:#fff;transform:translate(-50%,50%)}
+.forms{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+.forms button{padding:7px;font-size:14px}
+.forms .mini{margin-bottom:5px;pointer-events:none}
+.bars{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0;text-align:center}
+.bars div{background:var(--card2);border-radius:9px;padding:6px 2px;font-size:12px;color:var(--dim)}
+.bars b{display:block;font-size:19px;color:var(--ink);font-variant-numeric:tabular-nums}
+/* players */
+.list{display:grid;gap:6px;max-height:62vh;overflow:auto;padding:3px}
+.pl{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;padding:8px 10px;font-weight:400;width:100%}
+.pl .o{font-size:22px;font-weight:900;text-align:center;font-variant-numeric:tabular-nums}
+.pl .o.top{color:var(--gold)}
+.pl small{color:var(--dim);display:block}
+.st{display:grid;grid-template-columns:repeat(3,auto);gap:0 9px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.st b{color:var(--ink)}
+.turn{position:sticky;top:0;z-index:5;background:#0a1512f2;padding:8px 0 10px;margin-bottom:8px}
+.turn .big{font-size:20px;font-weight:900}
+.clock{font-size:30px;font-weight:900;font-variant-numeric:tabular-nums;min-width:62px;text-align:right}
+.clock.hot{color:var(--bad)}
+.time{height:5px;border-radius:9px;background:var(--card2);overflow:hidden;margin-top:6px}
+.time i{display:block;height:100%;background:var(--acc);width:0}
+.next{display:flex;gap:5px;margin-top:8px}
+.next span{flex:1;height:8px;border-radius:9px;background:var(--c);opacity:.45}
+.next span:first-child{opacity:1}
+/* sheet */
+dialog{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;padding:18px;width:min(560px,calc(100vw - 20px));margin:auto;max-height:88vh;overflow:auto}
+dialog::backdrop{background:#000b}
+.deal{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin:12px 0}
+.fut{display:block;text-align:center;padding:12px 8px;background:linear-gradient(160deg,#24473a,#14261f);font-weight:400}
+.fut.star{background:linear-gradient(160deg,#8b6a14,#3a2c09);border-color:var(--gold)}
+.fut .o{font-size:34px;font-weight:900;line-height:1}
+.fut b{display:block;margin:4px 0 2px}
+/* match */
+.score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;text-align:center}
+.score .n{font-size:clamp(40px,13vw,72px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.score .t{font-weight:800;border-top:5px solid var(--c);padding-top:7px;overflow-wrap:anywhere}
+.min{display:inline-block;background:var(--acc);color:var(--acc-ink);border-radius:7px;font-weight:900;padding:2px 10px;font-variant-numeric:tabular-nums}
+.poss{display:flex;height:8px;border-radius:9px;overflow:hidden;margin:12px 0 4px}
+.poss i{background:var(--c)}
+.feed{display:grid;gap:6px;max-height:330px;overflow:auto;margin-top:12px}
+.ev{display:grid;grid-template-columns:38px 1fr;gap:8px;padding:7px 9px;border-radius:9px;background:var(--card2);font-size:15px}
+.ev.goal{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 45%,var(--card2)),var(--card2));font-weight:700}
+.mini-m{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;padding:9px 0;border-top:1px solid var(--line);width:100%;background:none;border-width:1px 0 0;border-radius:0;font-weight:600}
+.mini-m span:first-child{text-align:right}.mini-m span:last-child{text-align:left}
+.pens{display:flex;gap:4px;justify-content:center;min-height:14px;margin-top:4px}
+.pens i{width:12px;height:12px;border-radius:50%;background:#42cf74}.pens i.no{background:#e5483b}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:8px 6px;text-align:center;border-top:1px solid var(--line)}
+th{font-size:12px;color:var(--dim);border:0}
+th:first-child,td:first-child{text-align:left}
+.champ{text-align:center;padding:26px 16px;background:radial-gradient(90% 120% at 50% 0,color-mix(in srgb,var(--c) 55%,transparent),transparent),var(--card)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;color:#111;border-radius:12px;padding:11px 18px;font-weight:700;z-index:99;max-width:90vw}
+canvas#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
+[hidden]{display:none!important}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}.stick{position:sticky;top:112px}}
+@media(max-width:420px){header{gap:6px}.logo{font-size:20px}header button,header select{padding:8px}.st{display:none}.pl{grid-template-columns:40px minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.pop{animation:pop .35s ease-out}@keyframes pop{from{transform:scale(.9);opacity:0}}}
+</style>
 <script src="/static/nav-arrows.js" defer></script>
 </head>
 <body>
-    <div class="spinner-overlay" id="spinnerOverlay"><div class="spinner"></div></div>
-
-    <div class="container">
-        <header>
-            <h1>⚽ HERMANILAND</h1>
-            <p>Football Draft Game</p>
-        </header>
-
-        <!-- CREATE ROOM SECTION -->
-        <div id="createSection" class="section active">
-            <h2>Create a New Game</h2>
-            <div class="two-column">
-                <div>
-                    <div class="form-group">
-                        <label>Your Name (Admin)</label>
-                        <input type="text" id="adminName" placeholder="Enter your name">
-                    </div>
-                    <div class="form-group">
-                        <label>Your Team Name</label>
-                        <input type="text" id="teamName1" placeholder="Enter team name">
-                    </div>
-                </div>
-                <div>
-                    <div class="form-group">
-                        <label>Number of Players</label>
-                        <select id="numPlayers">
-                            <option value="1">1 Player (+ AI)</option>
-                            <option value="2">2 Players</option>
-                            <option value="3">3 Players</option>
-                            <option value="4" selected>4 Players</option>
-                            <option value="6">6 Players</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>AI Difficulty</label>
-                        <select id="aiDifficulty">
-                            <option value="easy">Easy</option>
-                            <option value="medium" selected>Medium</option>
-                            <option value="hard">Hard</option>
-                            <option value="legend">Legend</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
-            <div class="two-column">
-                <div>
-                    <div class="form-group">
-                        <label>Tournament Mode</label>
-                        <select id="tournamentMode">
-                            <option value="round_robin">Round Robin (All vs All)</option>
-                            <option value="knockout">Knockout (Brackets)</option>
-                        </select>
-                    </div>
-                </div>
-                <div>
-                    <div class="form-group">
-                        <label>Time per Pick (seconds)</label>
-                        <select id="timePerPick">
-                            <option value="30">30 seconds</option>
-                            <option value="45">45 seconds</option>
-                            <option value="60">1 minute</option>
-                            <option value="90">1.5 minutes</option>
-                            <option value="120" selected>2 minutes</option>
-                            <option value="180">3 minutes</option>
-                            <option value="240">4 minutes</option>
-                            <option value="300">5 minutes</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
-            <div class="two-column">
-                <div>
-                    <div class="form-group">
-                        <label>Selection Mode</label>
-                        <select id="selectionMode">
-                            <option value="timed" selected>Timed (All pick simultaneously)</option>
-                            <option value="free_for_all">Free for All (First come, first served)</option>
-                        </select>
-                    </div>
-                </div>
-                <div>
-                    <div class="form-group">
-                        <label>Narration Duration (seconds) - 0 to skip</label>
-                        <select id="narrationDuration">
-                            <option value="0" selected>0 - No narration</option>
-                            <option value="15">15 seconds</option>
-                            <option value="30">30 seconds</option>
-                            <option value="45">45 seconds</option>
-                            <option value="60">60 seconds</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
-            <button onclick="createRoom()" style="width: 100%; margin-top: 20px;">Create Room</button>
-        </div>
-
-        <!-- JOIN ROOM SECTION -->
-        <div id="joinSection" class="section">
-            <h2>Join a Game</h2>
-            <div class="two-column">
-                <div>
-                    <div class="form-group">
-                        <label>Your Name</label>
-                        <input type="text" id="playerName" placeholder="Enter your name">
-                    </div>
-                </div>
-                <div>
-                    <div class="form-group">
-                        <label>Room Code</label>
-                        <input type="text" id="roomCodeInput" placeholder="e.g., ABC1" maxlength="4">
-                    </div>
-                </div>
-            </div>
-
-            <div class="form-group">
-                <label>Your Team Name</label>
-                <input type="text" id="teamNameJoin" placeholder="Enter your team name">
-            </div>
-
-            <button onclick="joinRoom()" style="width: 100%;">Join Room</button>
-        </div>
-
-        <!-- LOBBY SECTION -->
-        <div id="lobbySection" class="section">
-            <h2>Game Lobby</h2>
-
-            <div class="room-code-display">
-                <h3>ROOM CODE</h3>
-                <div class="code" id="displayCode">----</div>
-                <button class="copy-btn" onclick="copyRoomURL()">📋 Copy URL</button>
-            </div>
-
-            <h3 style="margin-top: 30px;">Participants</h3>
-            <div class="player-list" id="participantsList"></div>
-
-            <button id="startDraftBtn" onclick="beginTeamSetup()" style="width: 100%; margin-top: 20px; display: none;">Continue to Formation &amp; Coach Setup</button>
-        </div>
-
-        <!-- TEAM SETUP SECTION (formation & coach, BEFORE the draft) -->
-        <div id="teamSetupSection" class="section">
-            <h2>Select Formation &amp; Coach</h2>
-            <p style="color:#666; margin-bottom: 16px;">Every team picks its formation and coach first. Once everyone is ready, the admin starts the draft.</p>
-
-            <div class="form-group">
-                <label>Formation</label>
-                <select id="formationSelect" onchange="renderTeamSetupSlotPreview()"></select>
-            </div>
-
-            <div class="form-group">
-                <label>Coach / Manager</label>
-                <input type="text" id="coachSearch" placeholder="Search coach... (e.g., Kahn, Ferguson, Beckenbauer)" oninput="onCoachSearchInput()">
-                <div id="coachSearchResults" style="max-height: 200px; overflow-y: auto; margin-top: 8px; border: 1px solid #ddd; border-radius: 4px; display: none;"></div>
-                <select id="coachSelect" style="margin-top: 8px;"></select>
-            </div>
-
-            <div id="teamSetupSlotPreview" class="lineup-board"></div>
-
-            <button id="confirmFormationBtn" onclick="confirmFormation()" style="width: 100%;">Confirm My Formation</button>
-            <p id="teamSetupOwnStatus" style="margin-top: 10px; color: #4CAF50; font-weight: 600; display:none;">✅ Your formation is locked in. Waiting for the rest of the league...</p>
-
-            <h3 style="margin-top: 30px;">Team Readiness</h3>
-            <div class="readiness-list" id="readinessList"></div>
-
-            <button id="startDraftFromSetupBtn" onclick="startDraftNow()" style="width: 100%; margin-top: 10px; display: none;">🚀 Start Draft (Everyone Ready)</button>
-        </div>
-
-        <!-- DRAFT SECTION -->
-        <div id="draftSection" class="section">
-            <div class="toolbar">
-                <h3 style="margin:0;">Live Teams</h3>
-                <div>
-                    <span id="pauseState" style="font-weight:600; margin-right: 10px; color:#f44336; display:none;">⏸ PAUSED</span>
-                    <button id="pauseBtn" class="secondary small" onclick="togglePause()" style="display:none;">⏸ Pause Game</button>
-                </div>
-            </div>
-            <div style="overflow-x: auto;">
-                <table class="teams-table" id="teamsTable">
-                    <thead>
-                        <tr>
-                            <th>Team</th>
-                            <th>Players Selected</th>
-                            <th>Coach</th>
-                            <th>Formation</th>
-                        </tr>
-                    </thead>
-                    <tbody id="teamsTableBody"></tbody>
-                </table>
-            </div>
-
-            <div class="paused-banner" id="pausedBanner">⏸ GAME PAUSED BY ADMIN — hang tight</div>
-
-            <div class="current-info" id="currentPickInfo">
-                <span id="currentPickText">Waiting for draft to start...</span>
-            </div>
-
-            <div class="timer" id="timer">20</div>
-
-            <div class="draft-controls">
-                <button id="addToTeamBtn" onclick="addPlayerToTeam()" disabled>✓ Add to My Team</button>
-                <button onclick="skipPick()" id="skipBtn">Skip / Next Player</button>
-            </div>
-
-            <h3 style="margin-top: 20px;">Your Lineup <span id="lineupCountLabel" style="font-weight:400; color:#666; font-size:0.8em;"></span></h3>
-            <div class="progress-wrap">
-                <div class="progress-label"><span id="progressText">0 / 11 selected</span></div>
-                <div class="progress-bar-bg"><div class="progress-bar-fill" id="progressBarFill"></div></div>
-            </div>
-            <div id="fieldDisplay" style="width: 100%; max-width: 600px; margin: 20px auto; background: #1a5f3f; border-radius: 8px; padding: 20px; text-align: center; color: white; font-family: Arial, sans-serif;"></div>
-            <div id="lineupBoard" class="lineup-board"></div>
-
-            <div id="positionSelectMsg" style="background: #4CAF50; color: white; padding: 10px; border-radius: 4px; margin-bottom: 10px; font-weight: 600; display: none; text-align: center;"></div>
-
-            <div class="sticky-selection" id="stickySelection">
-                <div class="sel-info">
-                    <span id="stickySelName"></span>
-                    <small id="stickySelMeta"></small>
-                </div>
-                <button onclick="addPlayerToTeam()" style="margin:0;">✓ Add to My Team</button>
-            </div>
-
-            <div class="position-filters" id="positionFilters"></div>
-
-            <div style="margin-bottom: 20px;">
-                <input type="text" id="playerSearch" placeholder="Search player..." oninput="onSearchInput()">
-            </div>
-
-            <div id="playersList" style="max-height: 350px; overflow-y: auto; margin-bottom: 20px;"></div>
-        </div>
-
-        <!-- FINAL REVIEW SECTION -->
-        <div id="reviewSection" class="section">
-            <h2>Final Review Round</h2>
-            <div class="review-banner" id="reviewBanner">Waiting for the review round...</div>
-
-            <h3>Your Squad</h3>
-            <div id="reviewMyTeam" class="lineup-board"></div>
-
-            <div id="reviewMyTurnControls" style="display:none; margin-top: 20px;">
-                <button onclick="reviewKeepTeam()">✅ Keep My Team</button>
-                <button class="secondary" onclick="startReviewSwap()">🔄 Swap a Player</button>
-
-                <div id="reviewSwapPanel" style="display:none; margin-top: 20px;">
-                    <p style="margin-bottom: 10px; font-weight:600;">1. Choose a player to drop:</p>
-                    <div id="reviewDropList" class="lineup-board" style="grid-template-columns: repeat(auto-fill, minmax(140px,1fr));"></div>
-
-                    <div id="reviewReplacementSearch" style="display:none;">
-                        <p style="margin: 16px 0 10px; font-weight:600;">2. Pick a replacement:</p>
-                        <input type="text" id="reviewSearch" placeholder="Search replacement..." oninput="onReviewSearchInput()" style="margin-bottom: 10px;">
-                        <div id="reviewReplacementList" style="max-height: 300px; overflow-y:auto;"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- RESULTS SECTION -->
-        <div id="resultsSection" class="section">
-            <h2>Final Results</h2>
-
-            <div class="result-winner" id="winnerDisplay"></div>
-
-            <h3>Leaderboard</h3>
-            <table class="leaderboard" id="leaderboard"></table>
-        </div>
-    </div>
-
-    <script>
-        const POSITION_FILTER_GROUPS = [
-            { key: 'ALL', label: 'All', positions: null },
-            { key: 'GK',  label: '🧤 Goalkeeper', positions: ['GK'] },
-            { key: 'DEF', label: '🛡️ Defense', positions: ['CB'] },
-            { key: 'FB',  label: '↔️ Full-back', positions: ['LB', 'RB'] },
-            { key: 'MID', label: '⚙️ Midfield', positions: ['CM', 'CDM', 'CAM'] },
-            { key: 'FWD', label: '⚡ Forward', positions: ['ST', 'CF', 'LW', 'RW'] }
-        ];
-        const POSITION_GROUP = { GK: 'GK', CB: 'DEF', LB: 'DEF', RB: 'DEF', CM: 'MID', CDM: 'MID', CAM: 'MID', LW: 'FWD', RW: 'FWD', ST: 'FWD', CF: 'FWD' };
-
-        let gameState = {
-            roomCode: null,
-            playerId: null,
-            adminId: null,
-            players: [],
-            coaches: [],
-            formations: [],
-            formationSlots: {},
-            selectedPlayers: [],
-            selectedPlayer: null,
-            timerInterval: null,
-            draftedPlayers: new Set(),
-            timePerPick: 20,
-            participants: {},
-            positionFilter: 'ALL',
-            paused: false,
-            reviewDropChoice: null,
-            selectedPositionIndex: null,
-            POSITION_GROUP: { GK: 'GK', CB: 'DEF', LB: 'DEF', RB: 'DEF', CM: 'MID', CDM: 'MID', CAM: 'MID', LW: 'FWD', RW: 'FWD', ST: 'FWD', CF: 'FWD' }
-        };
-
-        window.addEventListener('load', function() {
-            const params = new URLSearchParams(window.location.search);
-            const room = params.get('room');
-            if (room) {
-                document.getElementById('roomCodeInput').value = room;
-                showSection('joinSection');
-            }
-            loadGameData();
-            buildPositionFilters();
-        });
-
-        // ── Loading spinner helper: wraps fetch so any in-flight request shows a spinner ──
-        let activeRequests = 0;
-        function showSpinner() {
-            activeRequests++;
-            document.getElementById('spinnerOverlay').classList.add('active');
-        }
-        function hideSpinner() {
-            activeRequests = Math.max(0, activeRequests - 1);
-            if (activeRequests === 0) document.getElementById('spinnerOverlay').classList.remove('active');
-        }
-        function apiFetch(url, options) {
-            showSpinner();
-            return fetch(url, options).finally(hideSpinner);
-        }
-        // Background polling shouldn't flash the spinner on every 2s tick
-        function apiFetchQuiet(url, options) {
-            return fetch(url, options);
-        }
-
-        function loadGameData() {
-            apiFetch('/api/hermaniland/coaches')
-                .then(r => r.json())
-                .then(data => {
-                    gameState.coaches = data.coaches;
-                    populateCoaches();
-                });
-
-            apiFetch('/api/hermaniland/formations')
-                .then(r => r.json())
-                .then(data => {
-                    gameState.formations = data.formations;
-                    populateFormations();
-                });
-
-            apiFetch('/api/hermaniland/formation-slots')
-                .then(r => r.json())
-                .then(data => { gameState.formationSlots = data.slots; });
-        }
-
-        function loadPlayers() {
-            if (gameState.players.length > 0) return Promise.resolve();
-            return apiFetch('/api/hermaniland/players')
-                .then(r => r.json())
-                .then(data => {
-                    gameState.players = data.players;
-                    console.log('Loaded ' + gameState.players.length + ' players');
-                })
-                .catch(e => {
-                    console.error('Error loading players:', e);
-                    alert('Error loading players: ' + e.message);
-                });
-        }
-
-        function populateCoaches() {
-            const select = document.getElementById('coachSelect');
-            select.innerHTML = '';
-            gameState.coaches.forEach(coach => {
-                const option = document.createElement('option');
-                option.value = coach.name;
-                option.textContent = `${coach.name} (Atk: ${coach.attack}, Def: ${coach.defense})`;
-                select.appendChild(option);
-            });
-        }
-
-        function onCoachSearchInput() {
-            const input = document.getElementById('coachSearch').value.toLowerCase();
-            const resultsDiv = document.getElementById('coachSearchResults');
-
-            if (!input.trim()) {
-                resultsDiv.style.display = 'none';
-                return;
-            }
-
-            const filtered = gameState.coaches.filter(c => c.name.toLowerCase().includes(input));
-
-            if (filtered.length === 0) {
-                resultsDiv.innerHTML = '<div style="padding: 8px; color: #999;">No coaches found</div>';
-                resultsDiv.style.display = 'block';
-                return;
-            }
-
-            resultsDiv.innerHTML = filtered.map(coach =>
-                `<div onclick="selectCoach('${coach.name}')" style="padding: 8px; cursor: pointer; border-bottom: 1px solid #eee; hover: {background: #f5f5f5}">
-                    ${coach.name} <small style="color: #999;">(Atk: ${coach.attack}, Def: ${coach.defense})</small>
-                </div>`
-            ).join('');
-            resultsDiv.style.display = 'block';
-        }
-
-        function selectCoach(coachName) {
-            const select = document.getElementById('coachSelect');
-            select.value = coachName;
-            document.getElementById('coachSearch').value = coachName;
-            document.getElementById('coachSearchResults').style.display = 'none';
-        }
-
-        function pollTeamSetupStatus() {
-            if (gameState.roomCode && gameState.playerId) {
-                fetch(`/api/hermaniland/team-setup-status/${gameState.roomCode}`)
-                    .then(r => r.json())
-                    .then(data => {
-                        updateReadinessList(data.participants);
-                        if (data.all_ready && gameState.playerId === gameState.adminId) {
-                            document.getElementById('startDraftFromSetupBtn').style.display = 'block';
-                        }
-                    })
-                    .catch(e => console.error('Status poll error:', e));
-            }
-        }
-
-        function updateReadinessList(participants) {
-            const list = document.getElementById('readinessList');
-            list.innerHTML = participants.map(p => {
-                const check = p.is_ready ? '✅' : '⏳';
-                const formation = p.formation || '-';
-                const coach = p.coach || '-';
-                return `<div style="padding: 8px; border-bottom: 1px solid #ddd;">
-                    ${check} ${p.name} - Formation: ${formation}, Coach: ${coach}
-                </div>`;
-            }).join('');
-        }
-
-        function populateFormations() {
-            const select = document.getElementById('formationSelect');
-            select.innerHTML = '';
-            gameState.formations.forEach(f => {
-                const option = document.createElement('option');
-                option.value = f.name;
-                option.textContent = `${f.name} (${f.description})`;
-                select.appendChild(option);
-            });
-            renderTeamSetupSlotPreview();
-        }
-
-        function showSection(sectionId) {
-            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-            document.getElementById(sectionId).classList.add('active');
-        }
-
-        function createRoom() {
-            const data = {
-                admin_name: document.getElementById('adminName').value,
-                team_name: document.getElementById('teamName1').value,
-                num_players: document.getElementById('numPlayers').value,
-                ai_difficulty: document.getElementById('aiDifficulty').value,
-                tournament_mode: document.getElementById('tournamentMode').value,
-                time_per_pick: document.getElementById('timePerPick').value,
-                selection_mode: document.getElementById('selectionMode').value,
-                narration_duration: parseInt(document.getElementById('narrationDuration').value)
-            };
-
-            apiFetch('/api/hermaniland/create-room', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(data)
-            })
-            .then(r => r.json())
-            .then(data => {
-                gameState.roomCode = data.room_code;
-                gameState.playerId = data.admin_id;
-                gameState.adminId = data.admin_id;
-                document.getElementById('displayCode').textContent = gameState.roomCode;
-                updateLobby();
-                showSection('lobbySection');
-            });
-        }
-
-        function joinRoom() {
-            const data = {
-                room_code: document.getElementById('roomCodeInput').value,
-                player_name: document.getElementById('playerName').value,
-                team_name: document.getElementById('teamNameJoin').value
-            };
-
-            apiFetch('/api/hermaniland/join-room', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(data)
-            })
-            .then(r => {
-                if (!r.ok) throw new Error('Failed to join');
-                return r.json();
-            })
-            .then(data => {
-                gameState.roomCode = document.getElementById('roomCodeInput').value.toUpperCase();
-                gameState.playerId = data.player_id;
-                document.getElementById('displayCode').textContent = gameState.roomCode;
-                updateLobby();
-                showSection('lobbySection');
-            })
-            .catch(e => alert('Could not join room: ' + e.message));
-        }
-
-        function updateLobby() {
-            apiFetchQuiet(`/api/hermaniland/room/${gameState.roomCode}`)
-                .then(r => r.json())
-                .then(room => {
-                    gameState.timePerPick = room.time_per_pick;
-                    gameState.participants = room.participants;
-                    gameState.adminId = room.admin_id;
-
-                    const list = document.getElementById('participantsList');
-                    list.innerHTML = '';
-
-                    Object.entries(room.participants).forEach(([id, p]) => {
-                        const div = document.createElement('div');
-                        div.className = 'player-item';
-                        div.innerHTML = `<strong>${p.name}</strong> - ${p.team_name}${p.is_admin ? ' (Admin)' : ''}`;
-                        list.appendChild(div);
-                    });
-
-                    const startBtn = document.getElementById('startDraftBtn');
-                    if (gameState.playerId === room.admin_id && room.status === 'waiting') {
-                        startBtn.style.display = 'block';
-                    }
-
-                    if (room.status === 'waiting') {
-                        setTimeout(updateLobby, 2000);
-                    } else if (room.status === 'team_setup') {
-                        enterTeamSetup();
-                    }
-                });
-        }
-
-        function copyRoomURL() {
-            const url = `${window.location.origin}/hermaniland?room=${gameState.roomCode}`;
-            navigator.clipboard.writeText(url);
-            alert('Room URL copied!');
-        }
-
-        // ── TEAM SETUP (formation & coach, BEFORE the draft) ─────────────────────
-        function beginTeamSetup() {
-            apiFetch(`/api/hermaniland/begin-team-setup/${gameState.roomCode}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({player_id: gameState.playerId})
-            })
-            .then(r => r.json())
-            .then(() => enterTeamSetup())
-            .catch(e => alert('Error: ' + e.message));
-        }
-
-        function enterTeamSetup() {
-            showSection('teamSetupSection');
-            renderTeamSetupSlotPreview();
-            pollTeamSetup();
-        }
-
-        function renderTeamSetupSlotPreview() {
-            const formation = document.getElementById('formationSelect').value;
-            const slots = (gameState.formationSlots && gameState.formationSlots[formation]) || [];
-            const board = document.getElementById('teamSetupSlotPreview');
-            board.innerHTML = '';
-            slots.forEach(pos => {
-                const div = document.createElement('div');
-                div.className = 'lineup-slot';
-                div.innerHTML = `<div class="slot-pos">${pos}</div><div class="slot-name">—</div>`;
-                board.appendChild(div);
-            });
-        }
-
-        function confirmFormation() {
-            const formation = document.getElementById('formationSelect').value;
-            const coach = document.getElementById('coachSelect').value;
-            const btn = document.getElementById('confirmFormationBtn');
-            btn.disabled = true;
-
-            apiFetch(`/api/hermaniland/select-formation/${gameState.roomCode}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({player_id: gameState.playerId, formation, coach_name: coach})
-            })
-            .then(r => r.json())
-            .then(() => {
-                document.getElementById('teamSetupOwnStatus').style.display = 'block';
-                document.getElementById('formationSelect').disabled = true;
-                document.getElementById('coachSelect').disabled = true;
-                pollTeamSetup();
-            })
-            .catch(e => { btn.disabled = false; alert('Error: ' + e.message); });
-        }
-
-        function pollTeamSetup() {
-            apiFetchQuiet(`/api/hermaniland/room/${gameState.roomCode}`)
-                .then(r => r.json())
-                .then(room => {
-                    if (room.status !== 'team_setup') {
-                        if (room.status === 'drafting' || room.status === 'review' || room.status === 'playing') {
-                            enterDraft();
-                        }
-                        return;
-                    }
-
-                    const list = document.getElementById('readinessList');
-                    list.innerHTML = '';
-                    Object.values(room.participants).forEach(p => {
-                        const ready = !!(p.formation && p.coach);
-                        const div = document.createElement('div');
-                        div.className = 'readiness-item' + (ready ? ' ready' : '');
-                        div.innerHTML = `<span>${p.name} — ${p.team_name}</span><span class="status">${ready ? '✅ Ready (' + p.formation + ')' : '⏳ Choosing...'}</span>`;
-                        list.appendChild(div);
-                    });
-
-                    const startBtn = document.getElementById('startDraftFromSetupBtn');
-                    if (gameState.playerId === room.admin_id && room.team_setup_all_ready) {
-                        startBtn.style.display = 'block';
-                    } else {
-                        startBtn.style.display = 'none';
-                    }
-
-                    setTimeout(pollTeamSetup, 1500);
-                });
-        }
-
-        function startDraftNow() {
-            loadPlayers().then(() => {
-                apiFetch(`/api/hermaniland/start-draft/${gameState.roomCode}`, {method: 'POST'})
-                    .then(r => r.json())
-                    .then(data => {
-                        if (data.error) { alert(data.error); return; }
-                        enterDraft();
-                    })
-                    .catch(e => alert('Error starting draft: ' + e.message));
-            });
-        }
-
-        function enterDraft() {
-            loadPlayers().then(() => {
-                gameState.draftedPlayers = new Set();
-                showSection('draftSection');
-                const isAdmin = gameState.playerId === gameState.adminId;
-                document.getElementById('pauseBtn').style.display = isAdmin ? 'inline-block' : 'none';
-                displayPlayers();
-                renderLineupBoard();
-                updateTeamsTable().then(() => {
-                    startPickTimer();
-                    pollDraftStatus();
-                }).catch(e => console.error('Error updating teams table:', e));
-            });
-        }
-
-        function getTeamColor(teamName) {
-            // Generate consistent color from team name hash
-            if (!teamName) return '#667eea';
-            let hash = 0;
-            for (let i = 0; i < teamName.length; i++) {
-                hash = ((hash << 5) - hash) + teamName.charCodeAt(i);
-                hash = hash & hash;
-            }
-            const colors = ['#667eea', '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E2', '#F8B739'];
-            return colors[Math.abs(hash) % colors.length];
-        }
-
-        function formatPlayerNames(players) {
-            if (!players || players.length === 0) return '';
-            return players.map(p => {
-                const parts = p.name.split(' ');
-                if (parts.length >= 2) {
-                    const lastName = parts[parts.length - 1];
-                    const firstInitial = parts[0][0].toUpperCase();
-                    return `${lastName} ${firstInitial}.`;
-                }
-                return p.name;
-            }).join(', ');
-        }
-
-        // ── Position filter chips ─────────────────────────────────────────────────
-        function buildPositionFilters() {
-            const wrap = document.getElementById('positionFilters');
-            wrap.innerHTML = '';
-            POSITION_FILTER_GROUPS.forEach(group => {
-                const chip = document.createElement('button');
-                chip.type = 'button';
-                chip.className = 'pos-chip' + (group.key === gameState.positionFilter ? ' active' : '');
-                chip.textContent = group.label;
-                chip.onclick = () => {
-                    gameState.positionFilter = group.key;
-                    document.querySelectorAll('.pos-chip').forEach(c => c.classList.remove('active'));
-                    chip.classList.add('active');
-                    applyPlayerFilters();
-                };
-                wrap.appendChild(chip);
-            });
-        }
-
-        function normalizeText(text) {
-            return (text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-        }
-
-        function matchesSearch(player, normalizedQuery) {
-            if (!normalizedQuery) return true;
-            const terms = normalizedQuery.split(/\s+/).filter(Boolean);
-            const name = normalizeText(player.name);
-            const position = normalizeText(player.position);
-            const team = normalizeText(player.team);
-            return terms.every(term => name.includes(term) || position.includes(term) || team.includes(term));
-        }
-
-        function matchesPositionFilter(player) {
-            const group = POSITION_FILTER_GROUPS.find(g => g.key === gameState.positionFilter);
-            if (!group || !group.positions) return true;
-            return group.positions.includes(player.position);
-        }
-
-        function displayPlayers() {
-            applyPlayerFilters();
-        }
-
-        // Filters are applied against the underlying data array (not by toggling
-        // stale DOM nodes), and re-rendered in one pass, so typing quickly never
-        // shows a flash of mismatched results.
-        let searchDebounce;
-        function onSearchInput() {
-            clearTimeout(searchDebounce);
-            searchDebounce = setTimeout(applyPlayerFilters, 200);
-        }
-
-        function applyPlayerFilters() {
-            const query = normalizeText(document.getElementById('playerSearch').value.trim());
-            const filtered = gameState.players.filter(p => matchesPositionFilter(p) && matchesSearch(p, query));
-            renderPlayerList(filtered);
-        }
-
-        function renderPlayerList(players) {
-            const list = document.getElementById('playersList');
-            list.innerHTML = '';
-            if (!players || players.length === 0) {
-                list.innerHTML = '<div style="padding: 20px; text-align: center; color: #666;">No players match this search/filter</div>';
-                return;
-            }
-            players.forEach(player => {
-                const isDrafted = gameState.draftedPlayers.has(player.name);
-                const isSelected = gameState.selectedPlayer && gameState.selectedPlayer.name === player.name;
-                const div = document.createElement('div');
-                const teamColor = getTeamColor(player.team);
-                div.className = `player-card ${isDrafted ? 'drafted' : ''} ${isSelected ? 'selected' : ''}`;
-                div.style.borderLeftColor = teamColor;
-                div.innerHTML = `
-                    <div class="player-name">${player.name}</div>
-                    <div class="player-meta"><span style="background: ${teamColor}; color: white; padding: 1px 6px; border-radius: 3px; font-size: 0.75em;">${player.team || 'Unknown'}</span> • ${player.position}</div>
-                    <div class="player-stats">
-                        <div class="stat"><span class="stat-label">Spd</span><span class="stat-value">${player.speed}</span></div>
-                        <div class="stat"><span class="stat-label">Drb</span><span class="stat-value">${player.dribbling}</span></div>
-                        <div class="stat"><span class="stat-label">Sht</span><span class="stat-value">${player.shooting}</span></div>
-                        <div class="stat"><span class="stat-label">Def</span><span class="stat-value">${player.defense}</span></div>
-                    </div>
-                `;
-                if (!isDrafted) {
-                    div.onclick = () => selectPlayerForDraft(player);
-                }
-                list.appendChild(div);
-            });
-        }
-
-        function selectPlayerForDraft(player) {
-            if (gameState.paused) { alert('Game is paused.'); return; }
-            if (gameState.currentPickerId !== gameState.playerId) {
-                alert('Not your turn! Waiting for ' + (gameState.currentPickerName || 'next player'));
-                return;
-            }
-            gameState.selectedPlayer = player;
-            applyPlayerFilters();
-            updateStickySelection();
-            document.getElementById('addToTeamBtn').disabled = false;
-        }
-
-        // Keeps the chosen player visible in a persistent bar so "Add to My Team"
-        // is always reachable, even after filtering/scrolling the list.
-        function updateStickySelection() {
-            const bar = document.getElementById('stickySelection');
-            if (!gameState.selectedPlayer) {
-                bar.classList.remove('active');
-                return;
-            }
-            const p = gameState.selectedPlayer;
-            document.getElementById('stickySelName').textContent = `Selected: ${p.name}`;
-            document.getElementById('stickySelMeta').textContent = `${p.position} • ${p.team} • Spd ${p.speed} / Drb ${p.dribbling} / Sht ${p.shooting} / Def ${p.defense}`;
-            bar.classList.add('active');
-        }
-
-        function selectPositionForPlayer(slotIndex) {
-            gameState.selectedPositionIndex = slotIndex;
-            const formation = gameState.participants[gameState.playerId]?.formation || '4-3-3';
-            const template = gameState.formationSlots?.[formation] || [];
-            const selectedPos = template[slotIndex];
-
-            // Show feedback to user
-            document.getElementById('positionSelectMsg').textContent = `✓ Selected: ${selectedPos} - Now pick a player`;
-            document.getElementById('positionSelectMsg').style.display = 'block';
-
-            // Filter players by position group
-            filterPlayersByPosition(selectedPos);
-            renderFieldDisplay(); // Highlight selected position
-        }
-
-        function filterPlayersByPosition(pos) {
-            const posGroup = gameState.POSITION_GROUP?.[pos] || 'MID';
-            // Filter display to show compatible positions
-            const filters = document.querySelectorAll('.pos-chip');
-            filters.forEach(chip => {
-                const posType = chip.getAttribute('data-pos');
-                if (posType === 'ALL' || posType === posGroup) {
-                    chip.click();
-                }
-            });
-        }
-
-        function addPlayerToTeam() {
-            if (!gameState.selectedPlayer) return;
-            if (gameState.paused) { alert('Game is paused.'); return; }
-            if (gameState.currentPickerId !== gameState.playerId) {
-                alert('Not your turn!');
-                return;
-            }
-
-            if (gameState.selectedPositionIndex !== undefined && gameState.selectedPositionIndex !== null) {
-                // Position-based assignment: add to specific slot
-                if (gameState.selectedPlayers[gameState.selectedPositionIndex]) {
-                    alert('Position already filled');
-                    return;
-                }
-                gameState.selectedPlayers[gameState.selectedPositionIndex] = gameState.selectedPlayer;
-                gameState.selectedPositionIndex = null;
-                document.getElementById('positionSelectMsg').style.display = 'none';
-            } else {
-                // Fallback: add to next available slot
-                const firstEmpty = gameState.selectedPlayers.findIndex(p => !p);
-                if (firstEmpty !== -1) {
-                    gameState.selectedPlayers[firstEmpty] = gameState.selectedPlayer;
-                }
-            }
-
-            apiFetch(`/api/hermaniland/draft-player/${gameState.roomCode}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    player_name: gameState.selectedPlayer.name,
-                    player_id: gameState.playerId
-                })
-            })
-            .then(r => r.json())
-            .then(data => {
-                if (!data.success && data.error) {
-                    alert('Error: ' + data.error);
-                    return;
-                }
-
-                gameState.draftedPlayers.add(gameState.selectedPlayer.name);
-                renderLineupBoard();
-                applyPlayerFilters();
-                gameState.selectedPlayer = null;
-                updateStickySelection();
-                document.getElementById('addToTeamBtn').disabled = true;
-
-                if (data.draft_complete) {
-                    clearInterval(gameState.timerInterval);
-                    enterReview();
-                } else {
-                    setTimeout(() => skipPick(), 1500);
-                }
-            });
-        }
-
-        function skipPick() {
-            if (gameState.paused) return;
-            apiFetch(`/api/hermaniland/next-pick/${gameState.roomCode}`, {method: 'POST'})
-                .then(r => r.json())
-                .then(() => {
-                    updateTeamsTable();
-                    startPickTimer();
-                });
-        }
-
-        // ── Get coordinate for a position slot in the formation ──
-        function getSlotCoordinate(pos, slotIdxInGroup) {
-            const coords = {
-                'GK': [{x: 250, y: 30}],
-                'CB': [{x: 190, y: 70}, {x: 250, y: 70}, {x: 310, y: 70}],
-                'RB': [{x: 420, y: 80}],
-                'LB': [{x: 80, y: 80}],
-                'CDM': [{x: 200, y: 130}, {x: 300, y: 130}],
-                'CM': [{x: 150, y: 120}, {x: 250, y: 120}, {x: 350, y: 120}],
-                'CAM': [{x: 250, y: 100}],
-                'RW': [{x: 450, y: 150}],
-                'LW': [{x: 50, y: 150}],
-                'ST': [{x: 180, y: 250}, {x: 250, y: 250}, {x: 320, y: 250}],
-                'CF': [{x: 250, y: 250}]
-            };
-            const posCoords = coords[pos] || [{x: 250, y: 150}];
-            return posCoords[Math.min(slotIdxInGroup, posCoords.length - 1)];
-        }
-
-        // ── Render field visualization (SVG soccer field) ──
-        function renderFieldDisplay() {
-            const formation = gameState.participants[gameState.playerId]?.formation || '4-3-3';
-            const template = gameState.formationSlots?.[formation] || [];
-            const fieldDiv = document.getElementById('fieldDisplay');
-
-            let svg = `<svg width="100%" height="280" viewBox="0 0 500 300" style="background: linear-gradient(180deg, #2d7d3f 0%, #1a5f3f 100%); border-radius: 8px; border: 2px solid #fff;">
-                <defs>
-                    <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
-                        <path d="M 50 0 L 0 0 0 50" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="1"/>
-                    </pattern>
-                </defs>
-                <rect width="500" height="300" fill="url(#grid)" />
-                <line x1="250" y1="0" x2="250" y2="300" stroke="white" stroke-width="2" stroke-dasharray="5,5" />
-                <circle cx="250" cy="150" r="40" fill="none" stroke="white" stroke-width="2" />
-                <circle cx="250" cy="150" r="4" fill="white" />`;
-
-            // Count occurrences of each position to determine slot index within that position
-            const positionCounts = {};
-            template.forEach((pos, idx) => {
-                if (!positionCounts[pos]) positionCounts[pos] = 0;
-                const slotIdxInGroup = positionCounts[pos];
-                const player = gameState.selectedPlayers[idx];
-                const playerName = player ? player.name.split(' ')[0].substring(0, 8) : '—';
-                const coord = getSlotCoordinate(pos, slotIdxInGroup);
-                const isSelected = idx === gameState.selectedPositionIndex;
-                const fillColor = isSelected ? 'rgba(255, 215, 0, 0.5)' : 'rgba(255,255,255,0.2)';
-                const strokeColor = isSelected ? '#FFD700' : 'white';
-                const strokeWidth = isSelected ? 3 : 2;
-
-                svg += `<g onclick="selectPositionForPlayer(${idx})" style="cursor: pointer;" title="${pos}">
-                    <circle cx="${coord.x}" cy="${coord.y}" r="22" fill="${fillColor}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />
-                    <text x="${coord.x}" y="${coord.y-8}" text-anchor="middle" fill="white" font-size="11" font-weight="bold">${pos}</text>
-                    <text x="${coord.x}" y="${coord.y+8}" text-anchor="middle" fill="white" font-size="9">${playerName}</text>
-                </g>`;
-                positionCounts[pos]++;
-            });
-
-            svg += '</svg>';
-            fieldDiv.innerHTML = svg;
-        }
-
-        // ── Lineup slot board: fills formation slots with player names as drafted ──
-        function renderLineupBoard() {
-            const formation = gameState.participants[gameState.playerId]?.formation
-                || document.getElementById('formationSelect')?.value
-                || '4-3-3';
-            const template = (gameState.formationSlots && gameState.formationSlots[formation]) || [];
-            const board = document.getElementById('lineupBoard');
-
-            renderFieldDisplay();
-            board.innerHTML = '';
-
-            const remaining = gameState.selectedPlayers.slice();
-            const slotAssignments = template.map(pos => ({ pos, player: null }));
-
-            // Exact position match first
-            remaining.forEach((player, idx) => {
-                if (!player) return;
-                const slot = slotAssignments.find(s => !s.player && s.pos === player.position);
-                if (slot) { slot.player = player; remaining[idx] = null; }
-            });
-            // Then same broad group (DEF/MID/FWD)
-            remaining.forEach((player, idx) => {
-                if (!player) return;
-                const group = POSITION_GROUP[player.position];
-                const slot = slotAssignments.find(s => !s.player && POSITION_GROUP[s.pos] === group);
-                if (slot) { slot.player = player; remaining[idx] = null; }
-            });
-            // Overflow: any leftover empty slot
-            remaining.forEach((player, idx) => {
-                if (!player) return;
-                const slot = slotAssignments.find(s => !s.player);
-                if (slot) { slot.player = player; remaining[idx] = null; }
-            });
-
-            slotAssignments.forEach(slot => {
-                const div = document.createElement('div');
-                div.className = 'lineup-slot' + (slot.player ? ' filled' : '');
-                div.innerHTML = `<div class="slot-pos">${slot.pos}</div><div class="slot-name">${slot.player ? slot.player.name : '—'}</div>`;
-                board.appendChild(div);
-            });
-
-            const total = gameState.selectedPlayers.length;
-            document.getElementById('progressText').textContent = `${total} / 11 selected`;
-            document.getElementById('progressBarFill').style.width = Math.min(100, (total / 11) * 100) + '%';
-            document.getElementById('lineupCountLabel').textContent = `(${11 - total} remaining)`;
-        }
-
-        function updateTeamsTable() {
-            return apiFetchQuiet(`/api/hermaniland/room/${gameState.roomCode}`)
-                .then(r => r.json())
-                .then(room => {
-                    gameState.timePerPick = room.time_per_pick;
-                    gameState.currentPickerId = room.pick_order[room.current_pick_index];
-                    gameState.paused = room.paused;
-                    updatePauseUI();
-
-                    const tbody = document.getElementById('teamsTableBody');
-                    tbody.innerHTML = '';
-
-                    Object.entries(room.participants).forEach(([_, p]) => {
-                        const row = document.createElement('tr');
-                        const playersList = formatPlayerNames(p.players);
-                        const isCurrentPicker = _ === gameState.currentPickerId;
-                        row.innerHTML = `
-                            <td><strong>${p.team_name}</strong> ${isCurrentPicker ? '🎯' : ''}</td>
-                            <td>${playersList || '(none yet)'} <span style="color:#999;">(${p.players.length}/11)</span></td>
-                            <td>${p.coach || '-'}</td>
-                            <td>${p.formation || '-'}</td>
-                        `;
-                        tbody.appendChild(row);
-                    });
-
-                    const currentPickerId = gameState.currentPickerId;
-                    const currentPlayer = room.participants[currentPickerId];
-                    document.getElementById('currentPickText').textContent = `🎯 ${currentPlayer.name} is picking... (Round ${room.current_round})`;
-                });
-        }
-
-        // ── Pause / resume ─────────────────────────────────────────────────────────
-        function togglePause() {
-            apiFetch(`/api/hermaniland/toggle-pause/${gameState.roomCode}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({player_id: gameState.playerId})
-            })
-            .then(r => r.json())
-            .then(data => {
-                gameState.paused = data.paused;
-                updatePauseUI();
-            })
-            .catch(e => alert('Error: ' + e.message));
-        }
-
-        function updatePauseUI() {
-            const banner = document.getElementById('pausedBanner');
-            const stateLabel = document.getElementById('pauseState');
-            const pauseBtn = document.getElementById('pauseBtn');
-            const addBtn = document.getElementById('addToTeamBtn');
-            const skipBtn = document.getElementById('skipBtn');
-            const timer = document.getElementById('timer');
-
-            if (gameState.paused) {
-                banner.classList.add('active');
-                stateLabel.style.display = 'inline';
-                pauseBtn.textContent = '▶️ Resume Game';
-                addBtn.disabled = true;
-                skipBtn.disabled = true;
-                timer.classList.add('paused');
-                clearInterval(gameState.timerInterval);
-                gameState.timerInterval = null;
-            } else {
-                banner.classList.remove('active');
-                stateLabel.style.display = 'none';
-                pauseBtn.textContent = '⏸ Pause Game';
-                skipBtn.disabled = false;
-                addBtn.disabled = !gameState.selectedPlayer;
-                timer.classList.remove('paused');
-                // Restart the timer when resuming
-                const currentTimeValue = parseInt(document.getElementById('timer').textContent);
-                if (currentTimeValue > 0 && !gameState.timerInterval) {
-                    restartPickTimer(currentTimeValue);
-                }
-            }
-        }
-
-        function restartPickTimer(remainingSeconds) {
-            clearInterval(gameState.timerInterval);
-            let seconds = remainingSeconds;
-
-            gameState.timerInterval = setInterval(() => {
-                if (gameState.paused) return;
-                seconds--;
-                document.getElementById('timer').textContent = seconds;
-
-                if (seconds <= 5) document.getElementById('timer').classList.add('danger');
-                else if (seconds <= 10) document.getElementById('timer').classList.add('warning');
-
-                if (seconds <= 0) {
-                    clearInterval(gameState.timerInterval);
-                    skipPick();
-                }
-            }, 1000);
-        }
-
-        function startPickTimer() {
-            clearInterval(gameState.timerInterval);
-            let seconds = gameState.timePerPick;
-            document.getElementById('timer').textContent = seconds;
-            document.getElementById('timer').classList.remove('warning', 'danger');
-
-            gameState.timerInterval = setInterval(() => {
-                if (gameState.paused) return;
-                seconds--;
-                document.getElementById('timer').textContent = seconds;
-
-                if (seconds <= 5) document.getElementById('timer').classList.add('danger');
-                else if (seconds <= 10) document.getElementById('timer').classList.add('warning');
-
-                if (seconds <= 0) {
-                    clearInterval(gameState.timerInterval);
-                    skipPick();
-                }
-            }, 1000);
-        }
-
-        function pollDraftStatus() {
-            const poll = setInterval(() => {
-                apiFetchQuiet(`/api/hermaniland/room/${gameState.roomCode}`)
-                    .then(r => r.json())
-                    .then(room => {
-                        const wasPaused = gameState.paused;
-                        gameState.paused = room.paused;
-                        if (wasPaused !== gameState.paused) updatePauseUI();
-
-                        if (room.status === 'review') {
-                            clearInterval(poll);
-                            enterReview();
-                        } else if (room.status === 'playing') {
-                            clearInterval(poll);
-                            fetchAndShowResults();
-                        } else if (room.status !== 'drafting') {
-                            clearInterval(poll);
-                        } else {
-                            gameState.draftedPlayers = new Set(room.drafted_players);
-                            applyPlayerFilters();
-                            updateTeamsTable();
-                        }
-                    });
-            }, 2000);
-        }
-
-        // ── FINAL REVIEW ROUND ───────────────────────────────────────────────────
-        function enterReview() {
-            showSection('reviewSection');
-            renderReviewMyTeam();
-            pollReview();
-        }
-
-        function renderReviewMyTeam() {
-            const board = document.getElementById('reviewMyTeam');
-            board.innerHTML = '';
-            gameState.selectedPlayers.forEach(p => {
-                const div = document.createElement('div');
-                div.className = 'lineup-slot filled';
-                div.innerHTML = `<div class="slot-pos">${p.position}</div><div class="slot-name">${p.name}</div>`;
-                board.appendChild(div);
-            });
-        }
-
-        function pollReview() {
-            apiFetchQuiet(`/api/hermaniland/room/${gameState.roomCode}`)
-                .then(r => r.json())
-                .then(room => {
-                    if (room.status === 'playing') {
-                        fetchAndShowResults();
-                        return;
-                    }
-                    if (room.status !== 'review') {
-                        setTimeout(pollReview, 1500);
-                        return;
-                    }
-
-                    // Keep our own roster and the drafted-pool in sync in case
-                    // another team swapped during their review turn
-                    const me = room.participants[gameState.playerId];
-                    if (me) gameState.selectedPlayers = me.players;
-                    gameState.draftedPlayers = new Set(room.drafted_players);
-                    renderReviewMyTeam();
-
-                    const order = room.review_pick_order || [];
-                    const idx = room.review_index || 0;
-                    const currentId = order[idx];
-                    const currentP = room.participants[currentId];
-
-                    const isMyTurn = currentId === gameState.playerId;
-                    document.getElementById('reviewBanner').textContent = isMyTurn
-                        ? "It's your turn — keep your squad or swap one player."
-                        : `Waiting for ${currentP ? currentP.name : '...'} to finish reviewing their team...`;
-
-                    document.getElementById('reviewMyTurnControls').style.display = isMyTurn ? 'block' : 'none';
-                    if (!isMyTurn) document.getElementById('reviewSwapPanel').style.display = 'none';
-
-                    setTimeout(pollReview, 1500);
-                });
-        }
-
-        function reviewKeepTeam() {
-            apiFetch(`/api/hermaniland/review-turn/${gameState.roomCode}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({player_id: gameState.playerId, action: 'keep'})
-            }).then(r => r.json()).then(() => {
-                document.getElementById('reviewMyTurnControls').style.display = 'none';
-            });
-        }
-
-        function startReviewSwap() {
-            gameState.reviewDropChoice = null;
-            document.getElementById('reviewSwapPanel').style.display = 'block';
-            document.getElementById('reviewReplacementSearch').style.display = 'none';
-            const list = document.getElementById('reviewDropList');
-            list.innerHTML = '';
-            gameState.selectedPlayers.forEach(p => {
-                const div = document.createElement('div');
-                div.className = 'lineup-slot filled';
-                div.style.cursor = 'pointer';
-                div.innerHTML = `<div class="slot-pos">${p.position}</div><div class="slot-name">${p.name}</div>`;
-                div.onclick = () => {
-                    gameState.reviewDropChoice = p;
-                    document.querySelectorAll('#reviewDropList .lineup-slot').forEach(el => el.style.boxShadow = 'none');
-                    div.style.boxShadow = '0 0 0 3px #f44336';
-                    document.getElementById('reviewReplacementSearch').style.display = 'block';
-                    renderReviewReplacements();
-                };
-                list.appendChild(div);
-            });
-        }
-
-        let reviewSearchDebounce;
-        function onReviewSearchInput() {
-            clearTimeout(reviewSearchDebounce);
-            reviewSearchDebounce = setTimeout(renderReviewReplacements, 200);
-        }
-
-        function renderReviewReplacements() {
-            const query = normalizeText(document.getElementById('reviewSearch').value.trim());
-            const available = gameState.players.filter(p => !gameState.draftedPlayers.has(p.name) && matchesSearch(p, query));
-            const list = document.getElementById('reviewReplacementList');
-            list.innerHTML = '';
-            available.slice(0, 200).forEach(player => {
-                const div = document.createElement('div');
-                div.className = 'player-card';
-                div.innerHTML = `
-                    <div class="player-name">${player.name}</div>
-                    <div class="player-meta">${player.team || 'Unknown'} • ${player.position}</div>
-                `;
-                div.onclick = () => confirmReviewSwap(player);
-                list.appendChild(div);
-            });
-        }
-
-        function confirmReviewSwap(newPlayer) {
-            if (!gameState.reviewDropChoice) { alert('Choose a player to drop first.'); return; }
-            apiFetch(`/api/hermaniland/review-turn/${gameState.roomCode}`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    player_id: gameState.playerId,
-                    action: 'swap',
-                    drop_player_name: gameState.reviewDropChoice.name,
-                    new_player_name: newPlayer.name
-                })
-            })
-            .then(r => r.json())
-            .then(data => {
-                if (data.error) { alert(data.error); return; }
-                document.getElementById('reviewMyTurnControls').style.display = 'none';
-                document.getElementById('reviewSwapPanel').style.display = 'none';
-            });
-        }
-
-        function fetchAndShowResults() {
-            apiFetch(`/api/hermaniland/results/${gameState.roomCode}`)
-                .then(r => r.json())
-                .then(data => displayResults(data));
-        }
-
-        function displayResults(data) {
-            const winner = data.results[0];
-            const winnerDiv = document.getElementById('winnerDisplay');
-            winnerDiv.innerHTML = `
-                <h2>🎉 WINNER: ${winner.name}</h2>
-                <p><strong>${winner.team_name}</strong></p>
-                <p>Formation: ${winner.formation}</p>
-                <p>Goals: ${winner.goals}</p>
-            `;
-
-            const table = document.getElementById('leaderboard');
-            table.innerHTML = '<tr><th>Pos</th><th>Team</th><th>Goals</th><th>Formation</th></tr>';
-
-            data.results.forEach((r, i) => {
-                const medals = ['🥇', '🥈', '🥉'];
-                const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td>${medals[i] || (i+1)}</td>
-                    <td><strong>${r.name}</strong><br><small>${r.team_name}</small></td>
-                    <td><strong>${r.goals}</strong></td>
-                    <td>${r.formation}</td>
-                `;
-                table.appendChild(row);
-            });
-
-            showSection('resultsSection');
-        }
-    </script>
+<div class="wrap">
+  <header>
+    <div class="logo">Hermani<i>land</i></div>
+    <button class="quiet" data-a="sound" id="snd" aria-pressed="true"></button>
+    <select id="lang" aria-label="Idioma / Language / 语言" style="width:auto"><option value="es">ES</option><option value="en">EN</option><option value="zh">中</option></select>
+  </header>
+  <main id="app"></main>
+</div>
+<dialog id="sheet"></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+'use strict';
+const T={es:{
+hero:'Arma tu once. Gana la copa.',sub:'Draft por turnos con leyendas y figuras de hoy. Juega solo o con hasta 8 equipos.',create:'Crear partida',join:'Unirme',name:'Tu nombre',team:'Tu equipo',color:'Color de camiseta',size:'Equipos en total',mode:'Cómo se elige',open:'Libre: cualquier jugador',cards:'Cartas: 5 opciones por posición',cup:'Torneo',league:'Liga: todos contra todos',knock:'Copa: eliminación',secs:'Tiempo por turno',level:'Nivel de la IA',easy:'Fácil',medium:'Normal',hard:'Difícil',legend:'Leyenda',speed:'Duración del partido',fast:'Rápido',normal:'Normal',slow:'Largo',code:'Código de la sala',enter:'Entrar',back:'Volver',share:'Compartir enlace',copied:'Enlace copiado',players:'Equipos',aifill:'Los lugares libres los juega la IA.',start:'Empezar',waitadmin:'Esperando a que {0} empiece.',you:'tú',admin:'anfitrión',ai:'IA',sub1:'la cubre la IA',leave:'Salir',kick:'Quitar',cover:'Que siga la IA',retake:'Volver a jugar yo',subbed:'La IA está jugando por ti.',
+setup:'Formación y entrenador',formation:'Formación',coach:'Entrenador',search:'Buscar',all:'Todos',att:'Ataque',mid:'Medio',def:'Defensa',chem:'Química',gk:'Arquero',ovr:'General',guest:'Invitado',confirm:'Confirmar',ready:'Listo',choosing:'Eligiendo',force:'Empezar ya (el resto al azar)',taken1:'Ocupado',
+yourturn:'Tu turno',turnof:'Elige {0}',pickn:'Elección {0} de {1}',paused:'En pausa',pause:'Pausa',resume:'Seguir',auto:'Elegir por mí',list:'Jugadores',teams:'Equipos',pickthis:'Fichar',slotfor:'Posición',tapslot:'Toca una posición vacía para ver tus 5 cartas.',taptwo:'Toca dos posiciones para cambiarlas de lugar.',none:'No hay jugadores con ese filtro.',more:'Hay más: usa el buscador.',last:'Últimas elecciones',empty:'Libre',nopos:'Fuera de su posición rinde menos',
+review:'Últimos ajustes',swap:'Cambiar un jugador',swap1:'Te queda 1 cambio',swap0:'Ya usaste tu cambio',who:'Toca en la cancha a quien quieres sacar.',arrange:'Acomodar solo',tactic:'Táctica',tdef:'Defensiva',tbal:'Equilibrada',tatt:'Ofensiva',tactip:'Ofensiva: más goles a favor y en contra. Los demás no la ven hasta el partido.',imready:'Estoy listo',notready:'Quiero cambiar algo',waiting:'Esperando a los demás.',
+day:'Jornada {0}',playoff:'Desempate',quarter:'Cuartos de final',semi:'Semifinal',final:'Final',bye:'Pasa directo: {0}',soon:'Empieza en {0}',skip:'Saltar',others:'Otros partidos',shots:'Tiros',poss:'Posesión',ft:'Final',et:'Prórroga',pens:'Penales',table:'Tabla',
+champion:'Campeón',scorers:'Goleadores',mvp:'Mejor jugador',results:'Resultados',squads:'Equipos',rematch:'Revancha',newgame:'Nueva partida',goals:'goles',goal1:'gol',assists:'asist.',titles:'títulos',pj:'PJ',dg:'DG',pts:'Pts',
+hist:'Salón de la fama',histnone:'Aquí van a quedar los campeones de la familia.',histoff:'El historial todavía no está guardando partidas.',games:'partidas',resume1:'Seguir en la sala {0}',sound:'Sonido',close:'Cerrar',conn:'Sin conexión. Reintentando.',
+e:{goal:['¡GOOOL de {p}!','¡Golazo de {p}!','¡{p} la manda a guardar!'],by:' Pase de {a}.',pen:['¡Gol de penal de {p}!'],penmiss:['{p} falla el penal.'],save:['{a} le tapa el tiro a {p}.','Atajadón de {a} ante {p}.'],miss:['{p} la tira afuera.','{p} no encuentra el arco.'],block:['La defensa bloquea a {p}.'],post:['¡Al palo! Casi {p}.'],yellow:['Amarilla para {p}.'],red:['¡Roja para {p}!']},
+err:{no_room:'No existe esa sala.',started:'Esa partida ya empezó.',full:'La sala está llena.',not_turn:'No es tu turno.',taken:'Ese jugador ya fue elegido.',coach_taken:'Otro equipo ya tiene ese entrenador.',paused:'La partida está en pausa.',no_swaps:'Ya usaste tu cambio.',slot_full:'Esa posición ya está ocupada.',slow_down:'Muchos intentos. Espera un rato.',only_admin:'Solo el anfitrión puede hacer eso.',x:'No se pudo. Intenta otra vez.'}},
+en:{
+hero:'Build your eleven. Win the cup.',sub:'Turn-based draft with legends and today’s stars. Play alone or with up to 8 teams.',create:'Create game',join:'Join',name:'Your name',team:'Your team',color:'Shirt colour',size:'Total teams',mode:'How to pick',open:'Open: any player',cards:'Cards: 5 options per position',cup:'Tournament',league:'League: everyone plays everyone',knock:'Cup: knockout',secs:'Time per turn',level:'Computer level',easy:'Easy',medium:'Normal',hard:'Hard',legend:'Legend',speed:'Match length',fast:'Quick',normal:'Normal',slow:'Long',code:'Room code',enter:'Enter',back:'Back',share:'Share link',copied:'Link copied',players:'Teams',aifill:'The computer plays the empty seats.',start:'Start',waitadmin:'Waiting for {0} to start.',you:'you',admin:'host',ai:'AI',sub1:'covered by AI',leave:'Leave',kick:'Remove',cover:'Let AI play',retake:'Take my team back',subbed:'The computer is playing for you.',
+setup:'Formation and coach',formation:'Formation',coach:'Coach',search:'Search',all:'All',att:'Attack',mid:'Midfield',def:'Defence',chem:'Chemistry',gk:'Keeper',ovr:'Overall',guest:'Guest',confirm:'Confirm',ready:'Ready',choosing:'Choosing',force:'Start now (random for the rest)',taken1:'Taken',
+yourturn:'Your turn',turnof:'{0} is picking',pickn:'Pick {0} of {1}',paused:'Paused',pause:'Pause',resume:'Resume',auto:'Pick for me',list:'Players',teams:'Teams',pickthis:'Sign',slotfor:'Position',tapslot:'Tap an empty position to see your 5 cards.',taptwo:'Tap two positions to swap them.',none:'No players match.',more:'There are more: use the search.',last:'Latest picks',empty:'Empty',nopos:'Weaker out of position',
+review:'Final changes',swap:'Change a player',swap1:'1 change left',swap0:'Change already used',who:'Tap the player you want to take off.',arrange:'Arrange for me',tactic:'Tactics',tdef:'Defensive',tbal:'Balanced',tatt:'Attacking',tactip:'Attacking: more goals for and against. Nobody sees it until kick-off.',imready:'I’m ready',notready:'I want to change something',waiting:'Waiting for the others.',
+day:'Round {0}',playoff:'Play-off',quarter:'Quarter-finals',semi:'Semi-finals',final:'Final',bye:'Goes straight through: {0}',soon:'Starts in {0}',skip:'Skip',others:'Other matches',shots:'Shots',poss:'Possession',ft:'Full time',et:'Extra time',pens:'Penalties',table:'Table',
+champion:'Champion',scorers:'Top scorers',mvp:'Best player',results:'Results',squads:'Teams',rematch:'Rematch',newgame:'New game',goals:'goals',goal1:'goal',assists:'ast.',titles:'titles',pj:'P',dg:'GD',pts:'Pts',
+hist:'Hall of fame',histnone:'The family’s champions will appear here.',histoff:'The history isn’t saving games yet.',games:'games',resume1:'Continue in room {0}',sound:'Sound',close:'Close',conn:'No connection. Retrying.',
+e:{goal:['GOAL by {p}!','What a goal by {p}!','{p} finds the net!'],by:' Assist: {a}.',pen:['{p} scores the penalty!'],penmiss:['{p} misses the penalty.'],save:['{a} stops {p}’s shot.','Great save by {a} from {p}.'],miss:['{p} shoots wide.','{p} misses the target.'],block:['The defence blocks {p}.'],post:['Off the post! So close, {p}.'],yellow:['Yellow card for {p}.'],red:['Red card for {p}!']},
+err:{no_room:'That room doesn’t exist.',started:'That game has already started.',full:'The room is full.',not_turn:'It’s not your turn.',taken:'That player is already taken.',coach_taken:'Another team has that coach.',paused:'The game is paused.',no_swaps:'You already used your change.',slot_full:'That position is taken.',slow_down:'Too many tries. Wait a while.',only_admin:'Only the host can do that.',x:'That didn’t work. Try again.'}},
+zh:{
+hero:'组建首发，赢得冠军。',sub:'与传奇和当今球星一起轮流选秀。可单人游戏，最多 8 支球队。',create:'创建比赛',join:'加入',name:'你的名字',team:'球队名称',color:'球衣颜色',size:'球队总数',mode:'选人方式',open:'自由：任选球员',cards:'卡牌：每个位置 5 选 1',cup:'赛制',league:'联赛：循环赛',knock:'杯赛：淘汰赛',secs:'每回合时间',level:'电脑水平',easy:'简单',medium:'普通',hard:'困难',legend:'传奇',speed:'比赛时长',fast:'快',normal:'普通',slow:'长',code:'房间代码',enter:'进入',back:'返回',share:'分享链接',copied:'链接已复制',players:'球队',aifill:'空位由电脑担任。',start:'开始',waitadmin:'等待 {0} 开始。',you:'你',admin:'房主',ai:'电脑',sub1:'电脑代打',leave:'离开',kick:'移除',cover:'让电脑代打',retake:'重新接管',subbed:'电脑正在替你比赛。',
+setup:'阵型与教练',formation:'阵型',coach:'教练',search:'搜索',all:'全部',att:'进攻',mid:'中场',def:'防守',chem:'默契',gk:'门将',ovr:'总评',guest:'嘉宾',confirm:'确认',ready:'已准备',choosing:'选择中',force:'立即开始（其余随机）',taken1:'已被选',
+yourturn:'轮到你了',turnof:'{0} 正在选择',pickn:'第 {0} / {1} 选',paused:'已暂停',pause:'暂停',resume:'继续',auto:'帮我选',list:'球员',teams:'球队',pickthis:'签下',slotfor:'位置',tapslot:'点击空位查看你的 5 张卡牌。',taptwo:'点击两个位置即可互换。',none:'没有符合条件的球员。',more:'还有更多，请使用搜索。',last:'最近选择',empty:'空',nopos:'不在擅长位置，能力下降',
+review:'最后调整',swap:'更换一名球员',swap1:'还可更换 1 人',swap0:'已用完更换机会',who:'点击要换下的球员。',arrange:'自动排位',tactic:'战术',tdef:'防守',tbal:'均衡',tatt:'进攻',tactip:'进攻：进球和失球都会更多。开赛前其他人看不到。',imready:'准备好了',notready:'我要再调整',waiting:'等待其他人。',
+day:'第 {0} 轮',playoff:'附加赛',quarter:'四分之一决赛',semi:'半决赛',final:'决赛',bye:'直接晋级：{0}',soon:'{0} 后开始',skip:'跳过',others:'其他比赛',shots:'射门',poss:'控球',ft:'完场',et:'加时赛',pens:'点球大战',table:'积分榜',
+champion:'冠军',scorers:'射手榜',mvp:'最佳球员',results:'赛果',squads:'球队',rematch:'再来一局',newgame:'新比赛',goals:'球',goal1:'球',assists:'助攻',titles:'冠军',pj:'场',dg:'净胜',pts:'分',
+hist:'名人堂',histnone:'家庭冠军将显示在这里。',histoff:'历史记录尚未开始保存。',games:'场',resume1:'继续房间 {0}',sound:'声音',close:'关闭',conn:'网络断开，正在重试。',
+e:{goal:['进球！{p}！','{p} 打入精彩进球！','{p} 破门得分！'],by:' 助攻：{a}。',pen:['{p} 点球命中！'],penmiss:['{p} 罚失点球。'],save:['{a} 扑出 {p} 的射门。','{a} 神勇扑救，拒绝 {p}。'],miss:['{p} 射偏了。','{p} 没有射正。'],block:['防守球员封堵了 {p}。'],post:['击中门柱！{p} 差一点。'],yellow:['{p} 黄牌。'],red:['{p} 红牌！']},
+err:{no_room:'房间不存在。',started:'比赛已经开始。',full:'房间已满。',not_turn:'还没轮到你。',taken:'该球员已被选走。',coach_taken:'该教练已被其他球队选择。',paused:'比赛已暂停。',no_swaps:'更换机会已用完。',slot_full:'该位置已有球员。',slow_down:'尝试次数过多，请稍后再试。',only_admin:'只有房主可以操作。',x:'操作失败，请重试。'}}};
+const store={get(k){try{return localStorage.getItem('hm:'+k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem('hm:'+k):localStorage.setItem('hm:'+k,v)}catch(e){}}};
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let L=store.get('lang')||({en:'en',zh:'zh'}[(navigator.language||'').slice(0,2)]||'es');if(!T[L])L='es';
+const t=(k,...a)=>(T[L][k]??k).replace(/\{(\d)\}/g,(_,i)=>a[i]);
+const plain=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+let D,P={},R=null,skew=0,token=null,code=null,busy=false,pollT=null,skin='';
+const U={tab:'create',color:null,slot:null,from:null,pos:'',q:'',coach:null,form:'4-3-3',style:'',cq:'',view:'list',match:0,out:false,ment:'bal',hist:null};
+const now=()=>Date.now()/1000+skew,me=()=>R.teams.find(x=>x.id===R.me),tm=id=>R.teams.find(x=>x.id===id)||{},isAdmin=()=>R.admin===R.me;
+const slotsOf=f=>D.formations.find(x=>x.name===f).slots;
+const short=p=>{const w=p.name.split(' ');return w.length<2?p.name:/^(Júnior|Nazário|González)$/.test(w[w.length-1])?w[0]:w[2]==='Miramontes'?w[1]:w.slice(w.length>2&&/^(van|de|di|der|da|De|Di|ter|Del)$/i.test(w[1])?1:-1).join(' ')};
+
+/* ── talking to the server ── */
+async function api(path,body){
+  const o={headers:{'X-Hermaniland-Token':token||''}};
+  if(body){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}
+  const r=await fetch('/api/hermaniland/'+path,o);let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok)throw Object.assign(new Error(j.error||'x'),{key:j.error||'x',status:r.status});
+  return j}
+let toastT;function toast(m){const e=$('#toast');e.textContent=m;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,3200)}
+const oops=e=>toast(e.key?(T[L].err[e.key]||T[L].err.x):t('conn'));
+async function act(a,body){
+  if(busy)return;busy=true;
+  try{const j=await api(`rooms/${code}/${a}`,body||{});if(j.left)return quit();take(j);return true}catch(e){oops(e)}finally{busy=false}}
+function take(j){if(j.now)skew=j.now-Date.now()/1000;if(j.same){R.online=j.online;return}if(R&&j.v<R.v)return;const old=R;R=j;changed(old);draw()}
+async function poll(){
+  clearTimeout(pollT);if(!code)return;const c=code;
+  try{const j=await api(`rooms/${code}${R?'?v='+R.v:''}`);if(c!==code)return;
+    if(j.guest){forget();return home()}if(!busy)take(j)}
+  catch(e){if(c!==code)return;if(e.status===404){forget();toast(T[L].err.no_room);return home()}if(!e.status)toast(t('conn'))}
+  const s=R&&R.status;pollT=setTimeout(poll,document.hidden?5000:s==='draft'?900:s==='matches'?2500:1500)}
+function enter(c,k){code=c;token=k;R=null;skin='';store.set('room',c);store.set('t:'+c,k);history.replaceState(null,'','?room='+c);poll()}
+function forget(){store.set('t:'+code,null);store.set('room',null);code=token=R=null;skin='';history.replaceState(null,'','/hermaniland')}
+function quit(){forget();home()}
+function changed(old){
+  if(R.status!=='draft'&&R.status!=='review'&&$('#sheet').open)$('#sheet').close();
+  if(old&&old.status!==R.status){U.slot=U.from=null;U.out=false;U.match=0;if(R.status==='setup'){U.coach=null}if(R.status==='review')U.ment=me().mentality||'bal';if(R.status==='done'){fx();noise('cup')}window.scrollTo(0,0)}
+  if(R.status==='draft'&&R.turn===R.me&&(!old||old.turn!==R.me||old.status!=='draft')){noise('turn');if(navigator.vibrate)try{navigator.vibrate(60)}catch(e){}}}
+
+/* ── pieces ── */
+const shirt=(c,x)=>`<svg viewBox="0 0 48 44" aria-hidden="true"><path d="M16 3 4 9l4 11 6-2v23h20V18l6 2 4-11-12-6c-2 4-14 4-16 0z" fill="${c}" stroke="#0008" stroke-width="1.5"/><text x="24" y="30" text-anchor="middle" font-size="15" font-weight="800" fill="${c==='#e2e8f0'||c==='#f59e0b'||c==='#22c55e'||c==='#14b8a6'?'#10201a':'#fff'}">${x}</text></svg>`;
+const LINES='<svg class="lines" viewBox="0 0 80 100" preserveAspectRatio="none" fill="none" stroke="#ffffff66" stroke-width=".5" aria-hidden="true"><rect x="3" y="3" width="74" height="94"/><path d="M3 50h74M20 97V83h40v14M20 3v14h40V3M31 97v-5h18v5M31 3v5h18V3"/><ellipse cx="40" cy="50" rx="11" ry="9"/></svg>';
+function pitch(x,o={}){const s=slotsOf(x.formation);
+  return `<div class="pitch">${LINES}${s.map((z,i)=>{const p=P[x.squad[i]],off=p&&!p.pos.includes(z.pos),lk=x.power?x.power.links[i]:0;
+    return `<button class="slot${o.sel===i?' sel':''}${off?' off':''}" style="left:${8+z.x*.84}%;bottom:${4+z.y*.88}%" ${o.a?`data-a="${o.a}" data-i="${i}"`:'disabled style="opacity:1"'} aria-label="${z.pos}: ${p?esc(p.name)+' '+p.ovr:t('empty')}">${shirt(p?x.color:'#ffffff33',p?p.ovr:'+')}<span class="nm">${p?esc(short(p)):z.pos}</span><span class="lk">${p?'●'.repeat(lk):''}</span></button>`}).join('')}</div>`.replace(/style="(left[^"]+)" disabled style="opacity:1"/g,'style="$1;opacity:1" disabled')}
+const bars=w=>`<div class="bars num">${['ovr','att','mid','def','chem'].map(k=>`<div><b>${k==='chem'?w[k]+'%':Math.round(w[k])||'–'}</b>${t(k)}</div>`).join('')}</div>`;
+const stats=p=>p.pos[0]==='GK'?'':`<div class="st">${[['V','vel'],['R','reg'],['P','pas'],['T','tir'],['D','def'],['F','fis']].map(([a,k])=>`<span>${L==='es'?a:{V:'PAC',R:'DRI',P:'PAS',T:'SHO',D:'DEF',F:'PHY'}[a]} <b>${p[k]}</b></span>`).join('')}</div>`;
+const line=p=>`${p.pos.join('/')} · ${p.nat} · ${esc(p.club)} · ${p.era}`;
+const card=(p,a)=>`<button class="pl" data-a="${a}" data-p="${p.id}"><span class="o${p.ovr>=90?' top':''}">${p.ovr}</span><span><b class="cut">${esc(p.name)}</b><small>${line(p)}</small></span>${stats(p)}</button>`;
+const opt=(v,l,c)=>`<option value="${v}"${String(v)===String(c)?' selected':''}>${l}</option>`;
+const cfgForm=c=>`<div class="grid two" id="cfg">
+<label>${t('size')}<select name="size">${[2,3,4,5,6,7,8].map(n=>opt(n,n,c.size)).join('')}</select></label>
+<label>${t('mode')}<select name="mode">${opt('open',t('open'),c.mode)+opt('cards',t('cards'),c.mode)}</select></label>
+<label>${t('cup')}<select name="cup">${opt('league',t('league'),c.cup)+opt('cup',t('knock'),c.cup)}</select></label>
+<label>${t('level')}<select name="level">${['easy','medium','hard','legend'].map(k=>opt(k,t(k),c.level)).join('')}</select></label>
+<label>${t('secs')}<select name="secs">${[20,30,45,60,90,120,180].map(n=>opt(n,n+' s',c.secs)).join('')}</select></label>
+<label>${t('speed')}<select name="speed">${['fast','normal','slow'].map(k=>opt(k,t(k),c.speed)).join('')}</select></label></div>`;
+const readCfg=()=>Object.fromEntries([...document.querySelectorAll('#cfg select')].map(s=>[s.name,s.value]));
+const teamLine=(x,r='')=>`<div class="team"><span class="crest" style="--c:${x.color}"></span><div><b>${esc(x.team)}${x.titles?' '+'★'.repeat(Math.min(5,x.titles)):''}</b><span class="small dim">${x.ai&&!x.sub?`${t('ai')} · ${t(x.level)}`:esc(x.name)}${x.id===R.me?` (${t('you')})`:''}${x.id===R.admin?` · ${t('admin')}`:''}${x.sub?` · ${t('sub1')}`:''}</span></div><span class="sp"></span>${r}</div>`;
+const kick=x=>isAdmin()&&x.id!==R.me&&!x.ai?`<button class="quiet small" data-a="kick" data-id="${x.id}">${R.status==='lobby'?t('kick'):t('cover')}</button>`:'';
+
+/* ── screens ── */
+function draw(){
+  if(!D)return;if(!code)return home();if(!R)return;
+  const k=[R.status,R.game,L,isAdmin(),me().sub].join();if(k!==skin){skin=k;app.innerHTML=(me().sub?`<div class="card row"><b>${t('subbed')}</b><button class="go sp" data-a="back">${t('retake')}</button></div>`:'')+SHELL[R.status]()}
+  FILL[R.status]();clock()}
+function home(){
+  skin='home';document.documentElement.lang=L;const q=new URLSearchParams(location.search).get('room')||'',old=store.get('room');if(q&&!U.seen){U.tab='join';U.seen=1}
+  U.color=U.color||D.colors[0];const jn=U.tab==='join';
+  app.innerHTML=`<section style="margin:14px 0 22px"><h1>${t('hero')}</h1><p style="margin-top:10px;max-width:52ch">${t('sub')}</p></section>
+${old&&store.get('t:'+old)?`<button class="wide" style="margin-bottom:14px" data-a="resume" data-c="${esc(old)}">${t('resume1',esc(old))}</button>`:''}
+<section class="card"><div class="row" style="margin-bottom:14px"><button data-a="tab" data-t="create" class="${jn?'':'on'}">${t('create')}</button><button data-a="tab" data-t="join" class="${jn?'on':''}">${t('join')}</button></div>
+<form id="f" class="grid"><div class="grid two">${jn?`<label>${t('code')}<input name="code" maxlength="4" autocomplete="off" autocapitalize="characters" required value="${esc(q)}" style="text-transform:uppercase;letter-spacing:.2em;font-weight:800"></label>`:''}
+<label>${t('name')}<input name="name" maxlength="20" required value="${esc(store.get('name'))}"></label><label>${t('team')}<input name="team" maxlength="24" required value="${esc(store.get('team'))}"></label></div>
+<div><b class="small">${t('color')}</b><div class="dots">${D.colors.map((c,i)=>`<button type="button" class="dot${c===U.color?' on':''}" style="background-color:${c}" data-a="color" data-c="${c}" aria-label="${t('color')} ${i+1}" aria-pressed="${c===U.color}"></button>`).join('')}</div></div>
+${jn?'':cfgForm({size:4,mode:'open',cup:'league',level:'medium',secs:60,speed:'normal'})}
+<button class="go wide">${jn?t('enter'):t('create')}</button></form></section><section id="hist"></section>`;
+  if(U.hist)drawHist();else api('history').then(h=>{U.hist=h;drawHist()}).catch(()=>{})}
+function drawHist(){
+  const h=U.hist,e=$('#hist');if(!e||!h.family)return;const n={};
+  h.games.forEach(g=>{if(!g.champion_ai)n[g.champion_name]=(n[g.champion_name]||0)+1});
+  e.innerHTML=`<div class="card"><h2>${t('hist')}</h2>${!h.games.length?`<p>${h.saved===false?t('histoff'):t('histnone')}</p>`:`<div class="row">${Object.entries(n).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,v])=>`<span class="tag ok">${esc(k)} ★ ${v}</span>`).join('')}</div>
+${h.games.slice(0,12).map(g=>`<div class="team"><span class="crest" style="--c:${esc(g.details.champion_color)}"></span><div><b>${esc(g.champion_team)}</b><span class="small dim">${esc(g.champion_name)} · ${new Date(g.created_at).toLocaleDateString(L)} · ${esc(g.details.last.a)} ${g.details.last.score.join('-')}${g.details.last.pens?` (${g.details.last.pens.join('-')})`:''} ${esc(g.details.last.b)}</span></div></div>`).join('')}`}</div>`}
+const SHELL={
+lobby:()=>`<div class="cols"><section class="card"><p style="text-align:center">${t('code')}</p><div class="code">${R.code}</div><button class="go wide" data-a="share">${t('share')}</button></section>
+<section class="card"><h2>${t('players')}</h2><div id="ts"></div><p class="small" style="margin:8px 0 14px">${t('aifill')}</p>${isAdmin()?cfgForm(R.cfg)+`<button class="go wide" style="margin-top:14px" data-a="start">${t('start')}</button>`:'<p id="wait"></p>'}<button class="quiet" style="margin-top:10px" data-a="leave">${t('leave')}</button></section></div>`,
+setup:()=>`<div class="cols"><section class="card"><h2>${t('formation')}</h2><div class="forms" id="forms"></div></section><section class="card"><h2>${t('coach')}</h2><div class="chips" id="styles"></div><input id="cq" placeholder="${t('search')}" aria-label="${t('coach')}" value="${esc(U.cq)}"><div class="list" id="cl" style="max-height:300px;margin-top:8px"></div></section></div>
+<section class="card"><button class="go wide" data-a="setup" id="okb">${t('confirm')}</button><div id="ts" style="margin-top:12px"></div>${isAdmin()?`<button class="quiet" data-a="force" style="margin-top:10px">${t('force')}</button>`:''}</section>`,
+draft:()=>`<div class="turn"><div class="row"><span class="crest" id="tc"></span><div><div class="big" id="tw"></div><span class="small dim num" id="tn"></span></div><div class="clock sp" id="ck"></div></div><div class="time"><i id="cb"></i></div><div class="next" id="nx"></div></div>
+<div class="cols"><section class="stick"><div id="pt"></div><div id="pw"></div><p class="small" id="tip"></p><div class="row" style="margin-top:10px"><button data-a="auto" id="au">${t('auto')}</button>${isAdmin()?`<button data-a="pause" id="ps"></button>`:''}<button class="quiet sp" data-a="leave">${t('cover')}</button></div></section>
+<section class="card"><div class="row" style="margin-bottom:10px"><button data-a="view" data-v="list" id="v1">${t(R.cfg.mode==='cards'?'last':'list')}</button><button data-a="view" data-v="teams" id="v2">${t('teams')}</button></div>
+<div id="vl">${R.cfg.mode==='cards'?'':`<div class="chips" id="pf"></div><input id="q" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(U.q)}" style="margin-bottom:8px">`}<div class="list" id="pl"></div></div><div id="vt"></div></section></div>`,
+review:()=>`<div class="turn"><div class="row"><div class="big">${t('review')}</div><div class="clock sp" id="ck"></div></div><div class="time"><i id="cb"></i></div></div>
+<div class="cols"><section class="stick"><div id="pt"></div><div id="pw"></div><p class="small" id="tip"></p></section><section><div class="card"><div class="row"><button data-a="arrange">${t('arrange')}</button><button data-a="out" id="ob">${t('swap')}</button>${isAdmin()?`<button data-a="pause" id="ps"></button>`:''}</div><p class="small" id="sw" style="margin-top:8px"></p>
+<h3>${t('tactic')}</h3><div class="row" id="tac"></div><p class="small" style="margin:8px 0 14px">${t('tactip')}</p><button class="go wide" id="rb"></button></div><div class="card" id="ts"></div></section></div>`,
+matches:()=>`<div class="row" style="margin-bottom:12px"><h2 id="rn" style="margin:0"></h2>${isAdmin()?`<button class="sp" data-a="skip">${t('skip')}</button>`:''}</div><div class="cols"><section class="card" id="mm"></section><section><div class="card" id="om"></div><div class="card" id="tb" hidden></div></section></div>`,
+done:()=>`<div id="dn"></div>`};
+const FILL={
+lobby(){$('#ts').innerHTML=R.teams.map(x=>teamLine(x,kick(x))).join('');const w=$('#wait');if(w)w.textContent=t('waitadmin',tm(R.admin).name);
+  const c=$('#cfg');if(c&&!c.contains(document.activeElement))c.querySelectorAll('select').forEach(s=>s.value=R.cfg[s.name])},
+setup(){const m=me(),lock=m.ready,busyC=new Set(R.teams.filter(x=>x.id!==R.me&&x.coach).map(x=>x.coach));if(lock){U.form=m.formation;U.coach=m.coach}
+  $('#forms').innerHTML=D.formations.map(f=>`<button data-a="form" data-f="${f.name}" class="${f.name===U.form?'on':''}" ${lock?'disabled':''} aria-pressed="${f.name===U.form}"><div class="pitch mini">${f.slots.map(s=>`<i style="left:${8+s.x*.84}%;bottom:${4+s.y*.9}%"></i>`).join('')}</div>${f.name}</button>`).join('');
+  $('#styles').innerHTML=['','att','mid','def','chem'].map(k=>`<button data-a="style" data-k="${k}" class="${U.style===k?'on':''}">${t(k||'all')}</button>`).join('');
+  const q=plain(U.cq),el=$('#cl'),y=el.scrollTop;el.innerHTML=D.coaches.filter(c=>(!U.style||c.style===U.style)&&plain(c.name+' '+c.known).includes(q)).sort((a,b)=>b.tier-a.tier).map(c=>{const b=busyC.has(c.name);return `<button class="pl${U.coach===c.name?' on':''}" style="grid-template-columns:minmax(0,1fr) auto" data-a="coach" data-c="${esc(c.name)}" ${b||lock?'disabled':''}><span><b>${esc(c.name)}</b><small${U.coach===c.name?' style="color:inherit"':''}>${esc(c.known)}${c.guest?' · '+t('guest'):''}</small></span><b class="small">${b?t('taken1'):t(c.style)+' '+'+'.repeat(c.tier)}</b></button>`}).join('');el.scrollTop=y;
+  const o=$('#okb');o.disabled=lock||!U.coach;o.textContent=lock?t('waiting'):U.coach?`${t('confirm')}: ${U.form}, ${U.coach}`:t('confirm');
+  $('#ts').innerHTML=R.teams.map(x=>teamLine(x,`<span class="tag${x.ready?' ok':''}">${x.ready?t('ready')+(x.formation?' · '+x.formation:''):t('choosing')}</span>${x.ready?'':kick(x)}`)).join('')},
+draft(){const m=me(),mine=R.turn===R.me&&!m.ai,x=tm(R.turn),cards=R.cfg.mode==='cards';
+  $('#tw').textContent=R.paused?t('paused'):mine?t('yourturn'):t('turnof',x.team);$('#tc').style.setProperty('--c',x.color);$('#tn').textContent=t('pickn',R.pick+1,R.total);
+  $('#nx').innerHTML=R.next.map(i=>`<span style="--c:${tm(i).color}" title="${esc(tm(i).team)}"></span>`).join('');
+  $('#pt').innerHTML=pitch(m,{a:'slot',sel:U.from??U.slot});$('#pw').innerHTML=bars(m.power);
+  $('#tip').textContent=cards&&mine?t('tapslot'):U.from!=null?t('taptwo'):cards?t('taptwo'):'';
+  $('#au').disabled=!mine||R.paused;const ps=$('#ps');if(ps)ps.textContent=t(R.paused?'resume':'pause');
+  $('#v1').className=U.view==='list'?'on':'';$('#v2').className=U.view==='teams'?'on':'';$('#vl').hidden=U.view!=='list';$('#vt').hidden=U.view!=='teams';
+  if(U.view==='teams')$('#vt').innerHTML=R.teams.map(z=>`<details><summary style="list-style:none;cursor:pointer">${teamLine(z,`<span class="tag num">${z.squad.filter(Boolean).length}/11 · ${Math.round(z.power.ovr)||'–'}</span>${kick(z)}`)}</summary>${pitch(z)}<p class="small" style="margin:8px 0">${z.formation} · ${esc(z.coach)}</p></details>`).join('');
+  else if(cards)$('#pl').innerHTML=R.log.map(g=>`<div class="team"><span class="crest" style="--c:${tm(g.t).color}"></span><div><b>${esc(P[g.p].name)} ${P[g.p].ovr}</b><span class="small dim">${esc(tm(g.t).team)}</span></div></div>`).join('')||`<p>${t('tapslot')}</p>`;
+  else{$('#pf').innerHTML=['','GK','CB','LB','RB','CDM','CM','CAM','LM','RM','LW','RW','ST'].map(k=>`<button data-a="pos" data-k="${k}" class="${U.pos===k?'on':''}">${k||t('all')}</button>`).join('');players()}},
+review(){const m=me();$('#pt').innerHTML=pitch(m,{a:m.ready?'':'rslot',sel:U.from});$('#pw').innerHTML=bars(m.power);$('#tip').textContent=m.ready?'':U.out?t('who'):t('taptwo');
+  document.querySelectorAll('[data-a=arrange],#ob').forEach(b=>b.disabled=m.ready);$('#ob').disabled=m.ready||!R.swaps;$('#ob').className=U.out?'on':'';$('#sw').textContent=t(R.swaps?'swap1':'swap0');const ps=$('#ps');if(ps)ps.textContent=t(R.paused?'resume':'pause');
+  $('#tac').innerHTML=['def','bal','att'].map(k=>`<button data-a="ment" data-k="${k}" class="${U.ment===k?'on':''}" ${m.ready?'disabled':''} aria-pressed="${U.ment===k}">${t('t'+k)}</button>`).join('');
+  const b=$('#rb');b.dataset.a=m.ready?'unready':'ready';b.className=m.ready?'wide':'go wide';b.textContent=t(m.ready?'notready':'imready');
+  $('#ts').innerHTML=R.teams.map(x=>teamLine(x,`<span class="tag num">${Math.round(x.power.ovr)} · ${x.power.chem}%</span><span class="tag${x.ready||x.ai?' ok':''}">${x.ready||x.ai?t('ready'):t('choosing')}</span>`)).join('')},
+matches(){U.last=null},
+done(){const c=R.cup,w=tm(c.champion),b=P[c.mvp.p];
+  $('#dn').innerHTML=`<section class="card champ pop" style="--c:${w.color}"><p>${t('champion')}</p><h1>${esc(w.team)}</h1><p style="margin:8px 0 16px">${w.ai&&!w.sub?t('ai'):esc(w.name)} · ${w.formation} · ${esc(w.coach)}</p><div class="row" style="justify-content:center">${isAdmin()?`<button class="go" data-a="rematch">${t('rematch')}</button>`:''}<button data-a="quit">${t('newgame')}</button></div></section>
+<div class="cols"><section>${c.table?`<div class="card"><h2>${t('table')}</h2>${table(c.table)}</div>`:''}<div class="card"><h2>${t('scorers')}</h2>${c.scorers.map(s=>`<div class="team"><span class="crest" style="--c:${tm(s.t).color}"></span><div><b>${esc(P[s.p].name)}</b><span class="small dim">${esc(tm(s.t).team)}</span></div><b class="sp num" style="flex:none">${s.g} ${t(s.g===1?'goal1':'goals')}${s.a?` · ${s.a} ${t('assists')}`:''}</b></div>`).join('')}</div>
+<div class="card"><h2>${t('mvp')}</h2><div class="team"><span class="crest" style="--c:${tm(c.mvp.t).color}"></span><div><b>${esc(b.name)}</b><span class="small dim">${esc(tm(c.mvp.t).team)}</span></div><b class="sp num">${c.mvp.r}</b></div></div></section>
+<section><div class="card"><h2>${t('results')}</h2>${c.rounds.map(r=>`<h3>${rname(r)}</h3>${r.matches.map(m=>mini(m,m.score,m.pens&&m.pens.score)).join('')}`).join('')}</div><div class="card"><h2>${t('squads')}</h2>${R.teams.map(z=>`<details><summary style="list-style:none;cursor:pointer">${teamLine(z,`<span class="tag num">${Math.round(z.power.ovr)} · ${z.power.chem}%</span>`)}</summary>${pitch(z)}<p class="small" style="margin:8px 0">${z.formation} · ${esc(z.coach)} · ${t('t'+z.mentality)}</p></details>`).join('')}</div></section></div>`}};
+const table=rows=>`<div class="tbl"><table><thead><tr><th></th><th>${t('pj')}</th><th>${t('dg')}</th><th>${t('pts')}</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td><span style="color:${tm(r.id).color}">■</span> ${i+1}. ${esc(tm(r.id).team)}</td><td>${r.pj}</td><td>${r.gf-r.gc>0?'+':''}${r.gf-r.gc}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>`;
+const rname=r=>r.key==='day'||r.key==='playoff'?t(r.key,r.n):t(r.key);
+const mini=(m,s,p,i)=>`<${i==null?'div':'button'} class="mini-m"${i==null?'':` data-a="match" data-i="${i}"`}><span class="cut">${esc(tm(m.a).team)}</span><b class="num">${s.join(' - ')}${p?` <small>(${p.join('-')})</small>`:''}</b><span class="cut">${esc(tm(m.b).team)}</span></${i==null?'div':'button'}>`;
+function players(){
+  const el=$('#pl');if(!el)return;const y=el.scrollTop,tk=new Set(R.taken),q=plain(U.q).split(/\s+/).filter(Boolean);
+  const l=D.players.filter(p=>!tk.has(p.id)&&(!U.pos||p.pos.includes(U.pos))&&q.every(w=>p.find.includes(w))).sort((a,b)=>b.ovr-a.ovr);
+  const key=[U.pos,U.q,L,l.length,l[0]&&l[0].id].join();if(el.dataset.k===key)return;el.dataset.k=key;
+  el.innerHTML=l.slice(0,60).map(p=>card(p,'player')).join('')+(l.length>60?`<p class="small">${t('more')}</p>`:'')||`<p>${t('none')}</p>`;el.scrollTop=y}
+
+/* ── the live match ── */
+function live(){
+  const now_=now(),rs=R.cup.rounds;if(!rs.length){$('#mm').innerHTML=`<p>${t('soon','…')}</p>`;$('#rn').textContent='';return}
+  const r=rs[rs.length-1],mi=r.matches.findIndex(m=>m.a===R.me||m.b===R.me);if(U.round!==rs.length){U.round=rs.length;U.match=Math.max(0,mi)}
+  const el=now_-r.start;$('#rn').textContent=rname(r)+(el<0?' · '+t('soon',Math.ceil(-el)+' s'):'');
+  const st=r.matches.map(m=>state(m,el)),m=r.matches[U.match]||r.matches[0],s=st[U.match]||st[0],A=tm(m.a),B=tm(m.b);
+  const sig=[rs.length,U.match,s.ev.length,s.label,s.kicks.length].join();
+  if(sig!==U.last){
+    const fresh=U.last&&U.last.split(',').slice(0,2).join()===sig.split(',').slice(0,2).join()&&+U.last.split(',')[2]<s.ev.length,e=s.ev[s.ev.length-1];U.last=sig;
+    if(fresh&&(e.t==='goal'||e.t==='pen')){noise('goal');if((e.s?m.b:m.a)===R.me)fx(50)}
+    const f=$('#mm .feed'),top=f?f.scrollTop:0;
+    $('#mm').innerHTML=`<div class="score"><div class="t" style="--c:${A.color}">${esc(A.team)}</div><div><div class="n">${s.score.join('–')}</div><span class="min">${s.label}</span></div><div class="t" style="--c:${B.color}">${esc(B.team)}</div></div>
+${m.pens&&s.kicks.length?`<div class="score" style="margin-top:8px">${[0,1].map(k=>`<div class="pens">${s.kicks.filter(x=>x.s===k).map(x=>`<i class="${x.ok?'':'no'}" title="${esc(P[x.p].name)}"></i>`).join('')}</div>`).join(`<b class="num">${[0,1].map(k=>s.kicks.filter(x=>x.s===k&&x.ok).length).join('-')}</b>`)}</div>`:''}
+<div class="poss"><i style="width:${m.poss}%;--c:${A.color}"></i><i style="flex:1;--c:${B.color}"></i></div><div class="row small dim num"><span>${m.poss}%</span><span style="margin:0 auto">${t('poss')} · ${t('shots')} ${s.sh.join('-')}</span><span>${100-m.poss}%</span></div>
+<div class="feed" aria-live="polite">${s.ev.slice().reverse().map(e=>say(e,m)).join('')}</div>`;const g=$('#mm .feed');if(g)g.scrollTop=top>40?top:0}
+  const o=r.matches.map((x,i)=>i===U.match?'':mini(x,st[i].score,st[i].kicks.length?[0,1].map(k=>st[i].kicks.filter(z=>z.s===k&&z.ok).length):null,i)).join('')+(r.bye.length?`<p class="small" style="margin-top:8px">${t('bye',esc(r.bye.map(i=>tm(i).team).join(', ')))}</p>`:'');
+  const om=$('#om');om.hidden=!o;if(om.dataset.k!==o){om.dataset.k=o;om.innerHTML=`<h2>${t('others')}</h2>`+o}
+  if(R.cup.mode==='league'){const w={};R.teams.forEach(x=>w[x.id]={id:x.id,pj:0,gf:0,gc:0,pts:0});rs.forEach((q,n)=>q.key==='day'&&q.matches.forEach((x,i)=>{const z=n===rs.length-1?st[i]:{score:x.score,on:true};if(!z.on)return;[x.a,x.b].forEach((id,k)=>{const a=z.score[k],b=z.score[1-k];w[id].pj++;w[id].gf+=a;w[id].gc+=b;w[id].pts+=a>b?3:a===b?1:0})}));
+    const h=table(Object.values(w).sort((a,b)=>b.pts-a.pts||(b.gf-b.gc)-(a.gf-a.gc)||b.gf-a.gf)),tb=$('#tb');tb.hidden=false;if(tb.dataset.k!==h){tb.dataset.k=h;tb.innerHTML=`<h2>${t('table')}</h2>`+h}}}
+function state(m,el){const full=m.et?120:90,mn=Math.max(0,Math.min(full,el/m.secs*full)),ev=el<0?[]:m.events.filter(e=>e.m<=mn),score=[0,1].map(k=>ev.filter(e=>e.s===k&&(e.t==='goal'||e.t==='pen')).length);
+  const over=el>=m.secs,kicks=m.pens&&over?m.pens.kicks.slice(0,Math.floor((el-m.secs)/1.6)):[],sh=[0,1].map(k=>ev.filter(e=>e.s===k&&!['yellow','red'].includes(e.t)).length);
+  return{ev,score,kicks,sh,on:el>=0,label:el<0?"0'":m.pens&&over&&kicks.length<m.pens.kicks.length?t('pens'):over?t('ft'):mn>90?`${t('et')} ${Math.floor(mn)}'`:Math.floor(mn)+"'"}}
+function say(e,m){const v=T[L].e[e.t],p=esc(P[e.p].name),a=e.a?esc(P[e.a].name):'',g=e.t==='goal'||e.t==='pen',x=v[e.v%v.length].replace('{p}',p).replace('{a}',a)+(e.t==='goal'&&a?T[L].e.by.replace('{a}',a):'');
+  return `<div class="ev${g?' goal':''}" style="--c:${tm(e.s?m.b:m.a).color}"><b class="num">${e.m}'</b><span>${x}${e.t==='yellow'?' 🟨':e.t==='red'?' 🟥':''}</span></div>`}
+function clock(){
+  if(!R)return;if(R.status==='matches')return live();const c=$('#ck');if(!c||!R.deadline)return;
+  const left=Math.max(0,R.paused?R.left:R.deadline-now()),all=R.status==='review'?120:R.cfg.secs,x=tm(R.turn),hide=R.status==='draft'&&x.ai&&!R.paused;
+  c.textContent=hide?'':Math.ceil(left);c.className='clock sp'+(left<=10&&!hide?' hot':'');$('#cb').style.width=(hide?0:Math.min(100,left/all*100))+'%'}
+setInterval(clock,250);
+
+/* ── sheets ── */
+function sheet(h){const s=$('#sheet');s.innerHTML=h;if(!s.open)s.showModal()}
+const fitN=(p,z)=>p.pos.includes(z.pos)?1:0;
+function askPlayer(id){
+  const p=P[id],m=me(),s=slotsOf(m.formation),free=s.map((z,i)=>({z,i})).filter(o=>!m.squad[o.i]).sort((a,b)=>fitN(p,b.z)-fitN(p,a.z)),mine=R.turn===R.me&&!m.ai;
+  sheet(`<div class="row"><span style="font-size:40px;font-weight:900">${p.ovr}</span><div><h2 style="margin:0">${esc(p.name)}</h2><span class="dim">${line(p)}</span></div></div><div style="margin:12px 0">${stats(p)}</div>
+${mine?`<b>${t('slotfor')}</b><div class="row" style="margin:8px 0">${free.map((o,n)=>`<button data-a="pick" data-p="${p.id}" data-i="${o.i}" class="${n===0&&fitN(p,o.z)?'go':''}">${t('pickthis')} ${o.z.pos}</button>`).join('')}</div>${free.some(o=>!fitN(p,o.z))?`<p class="small">${t('nopos')}: ${[...new Set(free.filter(o=>!fitN(p,o.z)).map(o=>o.z.pos))].join(', ')}</p>`:''}`:`<p>${R.status==='draft'?esc(t('turnof',tm(R.turn).team)):''}</p>`}<button class="quiet" data-a="close" style="margin-top:12px">${t('close')}</button>`)}
+function dealSheet(i,a){const c=(R.offers||{})[i]||[],z=slotsOf(me().formation)[i];
+  sheet(`<h2>${z.pos}</h2><div class="deal">${c.map(id=>{const p=P[id];return `<button class="fut pop${p.ovr>=90?' star':''}" data-a="${a}" data-p="${id}" data-i="${i}"><span class="o">${p.ovr}</span><b>${esc(p.name)}</b><small>${p.pos.join('/')} · ${p.nat}<br>${esc(p.club)} · ${p.era}</small></button>`}).join('')}</div><button class="quiet" data-a="close">${t('close')}</button>`)}
+function swapSheet(){
+  sheet(`<h2>${t('swap')}: ${esc(P[me().squad[U.slot]].name)}</h2><input id="sq" placeholder="${t('search')}" aria-label="${t('search')}"><div class="list" id="sl" style="margin-top:8px;max-height:50vh"></div><button class="quiet" data-a="close" style="margin-top:10px">${t('close')}</button>`);swapList()}
+function swapList(){const z=slotsOf(me().formation)[U.slot],q=plain($('#sq').value).split(/\s+/).filter(Boolean),tk=new Set(R.taken);
+  $('#sl').innerHTML=D.players.filter(p=>!tk.has(p.id)&&(q.length?q.every(w=>p.find.includes(w)):p.pos.includes(z.pos))).sort((a,b)=>b.ovr-a.ovr).slice(0,40).map(p=>card(p,'swapin')).join('')||`<p>${t('none')}</p>`}
+
+/* ── what each button does ── */
+const DO={
+tab(d){U.tab=d.t;home()},color(d){U.color=d.c;document.querySelectorAll('.dot').forEach(b=>{const on=b.dataset.c===d.c;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)})},
+resume(d){enter(d.c,store.get('t:'+d.c))},quit(){quit()},close(){$('#sheet').close()},
+sound(){U.mute=!U.mute;store.set('mute',U.mute?'1':null);sndLabel()},
+async share(){const url=location.origin+'/hermaniland?room='+R.code;try{if(navigator.share)return await navigator.share({title:'Hermaniland',url});await navigator.clipboard.writeText(url);toast(t('copied'))}catch(e){if(e.name!=='AbortError')toast(url)}},
+start(){act('start')},leave(){act('leave')},back(){act('back')},kick(d){act('kick',{id:d.id})},force(){act('force')},auto(){act('auto')},pause(){act('pause')},arrange(){act('arrange')},unready(){act('unready')},skip(){act('skip')},rematch(){act('rematch')},
+form(d){U.form=d.f;draw()},style(d){U.style=d.k;draw()},coach(d){U.coach=d.c;draw()},setup(){act('setup',{formation:U.form,coach:U.coach})},
+view(d){U.view=d.v;draw()},pos(d){U.pos=d.k;draw()},player(d){askPlayer(d.p)},
+async pick(d){if(await act('pick',{player:d.p,slot:+d.i})){$('#sheet').close();U.pos='';U.slot=null;draw()}},
+async slot(d){const i=+d.i,m=me();
+  if(U.from!=null){const f=U.from;U.from=null;return f===i?draw():act('move',{from:f,to:i})}
+  if(m.squad[i]){U.from=i;return draw()}
+  if(R.cfg.mode==='cards'){if(R.turn!==R.me)return toast(T[L].err.not_turn);if(await act('offer',{slot:i}))dealSheet(i,'pick');return}
+  U.slot=i;U.pos=slotsOf(m.formation)[i].pos;U.view='list';draw();$('#pf').scrollIntoView({block:'center',behavior:'smooth'})},
+out(){U.out=!U.out;U.from=null;draw()},
+async rslot(d){const i=+d.i;if(U.out){U.slot=i;U.out=false;if(R.cfg.mode==='cards'){if(await act('offer',{slot:i}))dealSheet(i,'swapin')}else swapSheet();return draw()}
+  if(U.from==null){U.from=i;return draw()}const f=U.from;U.from=null;f===i?draw():act('move',{from:f,to:i})},
+async swapin(d){if(await act('swap',{slot:U.slot,player:d.p}))$('#sheet').close()},
+ment(d){U.ment=d.k;draw()},ready(){act('ready',{mentality:U.ment})},match(d){U.match=+d.i;U.last=null;live()}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled&&DO[b.dataset.a]){if(b.closest('summary'))e.preventDefault();DO[b.dataset.a](b.dataset)}else if(e.target===$('#sheet'))$('#sheet').close()});
+document.addEventListener('input',e=>{const i=e.target;if(i.id==='q'){U.q=i.value;players()}else if(i.id==='cq'){U.cq=i.value;FILL.setup()}else if(i.id==='sq')swapList()});
+document.addEventListener('change',e=>{if(e.target.id==='lang'){L=e.target.value;store.set('lang',L);document.documentElement.lang=L;sndLabel();code?draw():home()}else if(e.target.closest('#cfg')&&code)act('config',readCfg())});
+document.addEventListener('submit',async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),b=e.target.querySelector('.go');store.set('name',f.name);store.set('team',f.team);b.disabled=true;
+  try{const c=(f.code||'').trim().toUpperCase();token=c&&store.get('t:'+c)||null;const j=c?await api(`rooms/${encodeURIComponent(c)}/join`,{name:f.name,team:f.team,color:U.color}):await api('rooms',{...f,color:U.color});enter(j.code,j.token)}catch(x){oops(x);b.disabled=false}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&code)poll()});
+
+/* ── sound and confetti ── */
+let AC;function noise(k){if(U.mute)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const n=AC.currentTime,
+  tone=(f,a,d,v=.08,w='triangle')=>{const o=AC.createOscillator(),g=AC.createGain();o.type=w;o.frequency.value=f;g.gain.setValueAtTime(v,n+a);g.gain.exponentialRampToValueAtTime(.0001,n+a+d);o.connect(g).connect(AC.destination);o.start(n+a);o.stop(n+a+d)};
+  if(k==='turn'){tone(660,0,.15);tone(990,.14,.25)}else if(k==='cup'){[523,659,784,1047].forEach((f,i)=>tone(f,i*.16,.5))}
+  else{const b=AC.createBuffer(1,AC.sampleRate*1.6,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++){const x=i/d.length;d[i]=(Math.random()*2-1)*Math.min(1,x*8)*(1-x)}const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=b;f.type='bandpass';f.frequency.value=900;f.Q.value=.6;g.gain.value=.25;s.connect(f).connect(g).connect(AC.destination);s.start()}}catch(e){}}
+function sndLabel(){const b=$('#snd');b.textContent=U.mute?'🔇':'🔊';b.setAttribute('aria-label',t('sound'));b.setAttribute('aria-pressed',!U.mute)}
+function fx(n=140){if(matchMedia('(prefers-reduced-motion:reduce)').matches||$('#fx'))return;const c=document.createElement('canvas');c.id='fx';document.body.append(c);c.width=innerWidth;c.height=innerHeight;const x=c.getContext('2d'),q=Array.from({length:n},()=>({x:Math.random()*c.width,y:-Math.random()*c.height*.5,v:2+Math.random()*4,w:Math.random()*6,c:D.colors[Math.random()*8|0]}));let k=0;
+  (function go(){x.clearRect(0,0,c.width,c.height);q.forEach(p=>{p.y+=p.v;p.x+=Math.sin(k/20+p.w);x.fillStyle=p.c;x.fillRect(p.x,p.y,7,11)});if(++k<230)requestAnimationFrame(go);else c.remove()})()}
+
+(async()=>{
+  $('#lang').value=L;document.documentElement.lang=L;U.mute=!!store.get('mute');sndLabel();
+  try{D=await api('data')}catch(e){toast(t('conn'));return setTimeout(()=>location.reload(),4000)}
+  D.players.forEach(p=>{P[p.id]=p;p.find=plain([p.name,p.club,p.nat,p.pos.join(' ')].join(' '))});
+  const c=(new URLSearchParams(location.search).get('room')||'').toUpperCase(),k=c&&store.get('t:'+c);k?enter(c,k):home()})();
+</script>
 </body>
 </html>

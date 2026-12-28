@@ -1,4 +1,4 @@
-"""Home Lab (Family Hub): kids checklist, guardians, games wheel, parent approval, Stop and Hermaniland.
+"""Home Lab (Family Hub): kids checklist, guardians, games wheel, parent approval and Stop (Hermaniland: test_hermaniland.py).
 Only invented names here: no real children's data.  Run:  python tests/test_homelab.py"""
 import time as _t
 
@@ -252,52 +252,5 @@ page = anon.get("/homelab/games/stop").get_data(as_text=True)
 check("Stop page shows names as text, not HTML", "function esc(" in page and "${player.name}" not in page
       and "${winnerName}" not in page and "${pregunta.text}" not in page)
 check("Stop scoring: empty or non-word gets 0", A.calculate_smart_score("", []) == 0 and A.calculate_smart_score("x1", ["x1"]) == 0)
-
-# ── Hermaniland: draft game ──
-check("Hermaniland data loads", len(anon.get("/api/hermaniland/players").json["players"]) > 100
-      and anon.get("/api/hermaniland/coaches").json["coaches"] and anon.get("/api/hermaniland/formations").json["formations"])
-r = anon.post("/api/hermaniland/create-room", json={"admin_name": "Jugador", "num_players": 1, "time_per_pick": 5})
-hc, admin = r.json["room_code"], r.json["admin_id"]
-hroom = A.HERMANILAND_GAMES[hc]
-check("Hermaniland solo room gets an AI rival", r.status_code == 201 and len(hroom["participants"]) == 2
-      and hroom["time_per_pick"] == 20)
-check("Hermaniland: full room refused", anon.post("/api/hermaniland/join-room", json={"room_code": hc}).status_code == 400)
-check("Hermaniland: only admin pauses", anon.post(f"/api/hermaniland/toggle-pause/{hc}", json={"player_id": "x"}).status_code == 403)
-check("Hermaniland: only admin starts setup", anon.post(f"/api/hermaniland/begin-team-setup/{hc}", json={"player_id": "x"}).status_code == 403)
-check("Hermaniland: draft can't start before setup", anon.post(f"/api/hermaniland/start-draft/{hc}").status_code == 400)
-anon.post(f"/api/hermaniland/begin-team-setup/{hc}", json={"player_id": admin})
-check("Hermaniland: AI picks formation and coach", anon.get(f"/api/hermaniland/team-setup-status/{hc}").json["participants"]
-      and not anon.get(f"/api/hermaniland/team-setup-status/{hc}").json["all_ready"])
-check("Hermaniland: unknown player can't pick a formation",
-      anon.post(f"/api/hermaniland/select-formation/{hc}", json={"player_id": "nope"}).status_code == 404)
-r = anon.post(f"/api/hermaniland/select-formation/{hc}", json={"player_id": admin, "formation": "4-3-3",
-                                                               "coach_name": A.COACHES[0]["name"]})
-check("Hermaniland: everyone ready after the human picks", r.json["all_ready"])
-check("Hermaniland: draft starts", anon.post(f"/api/hermaniland/start-draft/{hc}").status_code == 200
-      and hroom["status"] == "drafting")
-# Draft until both teams have 11: the human always takes the first free player, the AI picks on its own
-for _ in range(40):
-    if hroom["status"] != "drafting":
-        break
-    me = hroom["pick_order"][hroom["current_pick_index"]]
-    if me == admin:
-        if len(hroom["participants"][admin]["players"]) < 11:
-            free = next(p["name"] for p in hroom["available_players"] if p["name"] not in hroom["drafted_players"])
-            taken = next(iter(hroom["drafted_players"]), None)
-            if taken:
-                check("Hermaniland: drafted player can't be taken twice", anon.post(
-                    f"/api/hermaniland/draft-player/{hc}", json={"player_id": admin, "player_name": taken}).status_code == 400)
-            anon.post(f"/api/hermaniland/draft-player/{hc}", json={"player_id": admin, "player_name": free})
-        if hroom["status"] != "drafting":
-            break
-    anon.post(f"/api/hermaniland/next-pick/{hc}")
-check("Hermaniland: draft ends in the review round", hroom["status"] == "review")
-check("Hermaniland: results wait for the match", anon.get(f"/api/hermaniland/results/{hc}").status_code == 400)
-check("Hermaniland: review turn is the human's", anon.post(f"/api/hermaniland/review-turn/{hc}",
-                                                           json={"player_id": "x"}).status_code == 400)
-anon.post(f"/api/hermaniland/review-turn/{hc}", json={"player_id": admin, "action": "keep"})
-r = anon.get(f"/api/hermaniland/results/{hc}")
-check("Hermaniland: results with a winner", hroom["status"] == "playing" and r.status_code == 200
-      and r.json["winner"] and len(r.json["results"]) == 2)
 
 done("test_homelab")
