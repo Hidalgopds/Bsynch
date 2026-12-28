@@ -18,6 +18,12 @@ La parte familiar: checklist de los niños, juegos y Hermaniland. Guarda datos d
 - `tests/test_homelab.py`: páginas, tutores y PIN, niños, fotos (máx. 5), bloques y tareas, checklist (marcar, desmarcar con PIN, aprobación del padre), ruleta de juegos por edad, ajustes, aislamiento entre familias (subdominio), límite del plan gratis y Stop completo. Hermaniland tiene las suyas en `tests/test_hermaniland.py`.
 
 ## Hecho
+- 2026-12-28: **Hermaniland arcade** (pedido del dueño tras jugarlo):
+  - Estilo ochentero de píxeles con dibujos propios. Letras en `static/hermaniland/` (Jersey 10 y Press Start 2P, licencia libre OFL incluida). El chino usa la letra del equipo.
+  - Arrastrar jugadores en la cancha (dedo o mouse); en computadora también de la lista a la cancha. Verde = su posición, rojo = rinde menos.
+  - Quitar jugadores en el draft (acción `drop`, 3 por equipo): vuelve a la lista y otro lo puede fichar (decisión del dueño). El hueco se llena en el próximo turno propio, que no termina hasta completar. Sin turnos restantes no se puede quitar.
+  - 8 estadios y "al azar" (`STADIUMS` en `data.py`, dibujos en `STAD` de la plantilla). Solo cambian la vista, no el resultado.
+  - El partido se ve en una pantallita de píxeles calculada de los mismos eventos del servidor. Sonidos creados en el navegador, sin archivos de audio.
 - 2026-11-14: pruebas de Home Lab. Arreglos que salieron de ellas:
   - Stop: la sala de espera fallaba siempre (pedía un dato `duration` que no existe), así que los invitados nunca veían empezar la partida. Ahora responde y les da el tiempo y las categorías del anfitrión.
   - Hermaniland: si la IA hacía la última elección del draft, la partida se quedaba trabada y nunca pasaba a la revisión. Ahora pasa sola. La IA ya no elige más de 11.

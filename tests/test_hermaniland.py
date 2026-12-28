@@ -6,7 +6,7 @@ import random
 
 from harness import *  # noqa: F401,F403
 from hermaniland import engine as E
-from hermaniland.data import COACHES, FORMATION_SLOTS, FORMATIONS
+from hermaniland.data import COACHES, FORMATION_SLOTS, FORMATIONS, STADIUMS
 from hermaniland.players import ALL, BY_ID
 from hermaniland.rooms import Rooms
 
@@ -189,6 +189,70 @@ for _ in range(20):
     now["t"] += 10
     R.look(C, tb)
 check("pause stops the clock", room["pick"] == p and fails("paused", C, tb, "auto"))
+
+# ── letting a player go, and the stadium ──
+room, a = R.create({"name": "Ana", "team": "Uno", "size": 2, "secs": 60, "stadium": "luna"})
+C, ta = room["code"], a["token"]
+_, b = R.join(C, {"name": "Leo", "team": "Dos"})
+tb = b["token"]
+check("the stadium is saved", R.look(C, ta)["cfg"]["stadium"] == "luna")
+check("an invented stadium is ignored", R.act(C, ta, "config", {"stadium": "<b>"})["cfg"]["stadium"] == "luna")
+room["cfg"].pop("stadium")
+check("a room from before stadiums still works", R.act(C, ta, "config", {"size": 2})["cfg"]["stadium"] == STADIUMS[0])
+page = open("templates/hermaniland.html", encoding="utf-8").read()
+check("every stadium has its drawing", all(f"\n{x}:{{n:" in page for x in STADIUMS if x != "random"))
+R.act(C, ta, "start", {})
+R.act(C, ta, "force", {})
+tk = {a["id"]: ta, b["id"]: tb}
+
+
+def turn_auto():
+    R.act(C, tk[R._turn_id(room)], "auto", {})
+
+
+for _ in range(4):
+    turn_auto()
+me, other = (a, b) if R._turn(room) is a else (b, a)
+slot = next(i for i, x in enumerate(other["squad"]) if x)
+gone, was = other["squad"][slot], room["pick"]
+v = R.act(C, other["token"], "drop", {"slot": slot})
+check("a player can be let go outside your turn", gone not in room["taken"] and other["squad"][slot] is None and v["drops"] == 2 and room["pick"] == was)
+check("an empty place can't be let go", fails("bad_slot", C, other["token"], "drop", {"slot": slot}))
+R.act(C, me["token"], "pick", {"player": gone})
+check("another team can take him", gone in me["squad"])
+while R._turn(room) is not other:
+    turn_auto()
+was = room["pick"]
+turn_auto()
+check("the turn goes on while a place is owed", room["pick"] == was and R._turn(room) is other)
+turn_auto()
+check("and ends when it is filled", room["pick"] == was + 1)
+while R._turn(room) is not me:
+    turn_auto()
+s1 = next(i for i, x in enumerate(me["squad"]) if x)
+R.act(C, me["token"], "drop", {"slot": s1})
+was = room["pick"]
+now["t"] += 15
+R.look(C, ta)
+now["t"] += 15
+R.look(C, ta)
+for _ in range(3):
+    now["t"] += 15
+    R.look(C, ta)
+check("if time runs out the computer fills every owed place", room["pick"] == was + 1 and sum(map(bool, me["squad"])) == was // 2 + 1)
+for _ in range(2):
+    R.act(C, me["token"], "drop", {"slot": next(i for i, x in enumerate(me["squad"]) if x)})
+check("three at most", fails("no_drops", C, me["token"], "drop", {"slot": next(i for i, x in enumerate(me["squad"]) if x)}))
+for _ in range(60):
+    if room["status"] != "draft":
+        break
+    if room["pick"] == 21:
+        through = next(t for t in room["teams"] if t["id"] != R._turn_id(room))
+        check("nobody can let a player go without a turn left", fails("no_turns", C, through["token"], "drop", {"slot": 0}))
+    turn_auto()
+check("everyone still ends with 11 different players", room["status"] == "review" and len(set(room["taken"])) == len(room["taken"]) == 22
+      and all(all(t["squad"]) for t in room["teams"]) and set(room["taken"]) == {p for t in room["teams"] for p in t["squad"]})
+check("no letting go after the draft", fails("wrong_moment", C, ta, "drop", {"slot": 0}))
 
 # ── card mode ──
 room, a = R.create({"name": "Leo", "size": 2, "mode": "cards", "level": "legend", "cup": "cup"})

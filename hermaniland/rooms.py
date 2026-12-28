@@ -13,7 +13,7 @@ import threading
 import time
 
 from . import engine as E
-from .data import COACH_BY_NAME, COACHES, FORMATION_SLOTS
+from .data import COACH_BY_NAME, COACHES, FORMATION_SLOTS, STADIUMS
 from .players import BY_ID
 
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # without 0/O and 1/I, which people mix up
@@ -24,6 +24,7 @@ AWAY = 20        # seconds without a visit before a room's clock waits
 BREAK = 9        # pause between match rounds
 SPEED = {"fast": 22, "normal": 45, "slow": 80}  # seconds a match lasts on screen
 MAX_ROOMS = 400
+DROPS = 3         # players each team may let go during the draft
 
 
 class GameError(Exception):
@@ -95,7 +96,7 @@ class Rooms:
 
     @staticmethod
     def _blank():
-        return {"formation": None, "coach": None, "ready": False, "squad": [None] * 11, "mentality": "bal", "swaps": 1, "offers": {}}
+        return {"formation": None, "coach": None, "ready": False, "squad": [None] * 11, "mentality": "bal", "swaps": 1, "drops": DROPS, "offers": {}}
 
     def _new_team(self, room, name, team, color=None, ai=None):
         used = {t["color"] for t in room["teams"]}
@@ -132,7 +133,8 @@ class Rooms:
                 "cup": _one_of(data.get("cup"), ("league", "cup"), old.get("cup", "league")),
                 "secs": _int(data.get("secs"), 20, 300, old.get("secs", 60)),
                 "level": _one_of(data.get("level"), E.LEVELS, old.get("level", "medium")),
-                "speed": _one_of(data.get("speed"), SPEED, old.get("speed", "normal"))}
+                "speed": _one_of(data.get("speed"), SPEED, old.get("speed", "normal")),
+                "stadium": _one_of(data.get("stadium"), STADIUMS, old.get("stadium", STADIUMS[0]))}
 
     def join(self, code, data, token=None):
         room = self.room(code)
@@ -316,8 +318,11 @@ class Rooms:
     def _give(self, room, t, pid, slot, auto=False):
         t["squad"][slot] = pid
         room["taken"].append(pid)
+        room["log"] = ([{"t": t["id"], "p": pid, "n": room["pick"] + 1, "auto": auto}] + room["log"])[:12]
+        if sum(map(bool, t["squad"])) <= room["pick"] // len(room["order"]):  # let someone go: still owes a player, same clock
+            room["ai_at"] = self.clock() + self.pace
+            return
         room["pick"] += 1
-        room["log"] = ([{"t": t["id"], "p": pid, "n": room["pick"], "auto": auto}] + room["log"])[:12]
         if room["pick"] < 11 * len(room["order"]):
             return self._clock_start(room)
         room["status"], room["deadline"] = "review", self.clock() + REVIEW_SECS
@@ -380,6 +385,22 @@ class Rooms:
         if cards and pid not in me["offers"].get(str(slot), []):
             raise GameError("not_offered")
         self._give(room, me, pid, slot)
+
+    def do_drop(self, room, me, data):
+        """Let a player go: he is back on the list at once and anyone may take him. The team fills the place in its
+        next turn (or in this one), which doesn't end until it has all the players it should have by then."""
+        self._need(room, "draft")
+        if room["paused"]:
+            raise GameError("paused")
+        if me["id"] not in (self._turn_id(room, n) for n in range(room["pick"], 11 * len(room["order"]))):
+            raise GameError("no_turns")
+        slot, left = self._slot(data), me.get("drops", DROPS)
+        if not me["squad"][slot]:
+            raise GameError("bad_slot")
+        if left < 1:
+            raise GameError("no_drops")
+        room["taken"].remove(me["squad"][slot])
+        me["squad"][slot], me["drops"] = None, left - 1
 
     def do_auto(self, room, me, data):
         self._my_turn(room, me)
@@ -519,7 +540,7 @@ class Rooms:
     def view(self, room, me):
         st = room["status"]
         out = {k: room.get(k) for k in ("code", "v", "status", "admin", "cfg", "paused", "game", "taken", "log")}
-        out.update(now=self.clock(), me=me["id"], online=self._online(room), swaps=me["swaps"], teams=[])
+        out.update(now=self.clock(), me=me["id"], online=self._online(room), swaps=me["swaps"], drops=me.get("drops", DROPS), teams=[])
         for t in room["teams"]:
             pub = {k: t[k] for k in ("id", "name", "team", "color", "ai", "level", "sub", "titles", "formation", "coach", "ready", "squad")}
             if t is me or st in ("matches", "done"):  # tactics are a secret until kick-off

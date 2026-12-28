@@ -108,3 +108,6 @@ _F = {
 }
 FORMATIONS = [{"name": n, "slots": [{"pos": p, "x": x, "y": y} for p, x, y in s]} for n, s in _F.items()]
 FORMATION_SLOTS = {n: [p for p, _, _ in s] for n, s in _F.items()}
+
+# Where the matches are played. It only changes how the game looks; the drawings are in templates/hermaniland.html (STAD).
+STADIUMS = ["maracana", "azteca", "bombonera", "wembley", "sansiro", "bernabeu", "barrio", "luna", "random"]
