@@ -39,13 +39,13 @@ La parte familiar: checklist de los niños, juegos y Hermaniland. Guarda datos d
   - Seguridad: cada jugador tiene una clave secreta que los demás no reciben (antes se repartían y cualquiera podía jugar por otro); los nombres se muestran como texto; límite de salas por conexión; quien no entró a la sala no ve nombres.
   - Las partidas se guardan en la base y siguen después de un reinicio. El historial solo guarda partidas creadas por la familia y solo ella lo ve. Las partidas en curso sin uso por 7 días se borran solas (no son datos de negocio); el historial nunca.
   - Pantalla nueva para celular en español, inglés y chino.
-  - Sin correr el SQL el juego funciona igual, pero desde la memoria: sin historial y las partidas se pierden al reiniciar.
+  - Si la base no responde, el juego sigue desde la memoria (sin historial y sin aguantar reinicios).
 
 ## Pendientes
 - [x] (Hecho por Settings, 2026-11-21) Flechas ← → en las pantallas de Home Lab (`<script src="/static/nav-arrows.js" defer>` en cada plantilla). Pantalla nueva = agregar ese script.
 - [x] (Hecho por Settings, 2026-11-21) Fotos de niños e imágenes de tareas pasan solas a Storage, al bucket privado `family-photos` (separado de las empresas). Columnas `homelab_kid_photos.photo_path` y `homelab_tasks.task_image_path`. Las rutas que las muestran leen de la base o de Storage; `/api/homelab/blocks` manda `task_image` como enlace (`/api/homelab/tasks/<id>/image`), no la imagen. Si cambias cómo se guardan fotos aquí, avisa a Settings.
 - [ ] Si algún día otra persona de la familia necesita entrar en `bsynch.com`, cambiar `_hl_may_see_family` por una lista de cuentas (hoy es solo el dueño).
-- [ ] Correr `migrations/hermaniland.sql` en producción (partidas que sobreviven reinicios e historial).
+- [x] (2026-12-28) `migrations/hermaniland.sql` corrido en producción.
 
 ## Reglas propias
 - Nunca exponer fotos ni nombres de niños en enlaces públicos.
